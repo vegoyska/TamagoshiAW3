@@ -1,0 +1,23 @@
+version: 1.0.{build}
+image: macos-ventura
+os: macos
+
+build_script:
+  - sh: |
+      set -e
+      if [ -d "/Applications/Xcode-14.3.1.app" ]; then
+        sudo xcode-select -switch /Applications/Xcode-14.3.1.app/Contents/Developer
+      elif [ -d "/Applications/Xcode-14.3.app" ]; then
+        sudo xcode-select -switch /Applications/Xcode-14.3.app/Contents/Developer
+      else
+        X14=$(ls -d /Applications/Xcode-14*.app 2>/dev/null | head -n 1 || true)
+        if [ -n "$X14" ]; then
+          sudo xcode-select -switch "$X14/Contents/Developer"
+        fi
+      fi
+      chmod +x scripts/build_unsigned_ipa.sh
+      bash scripts/build_unsigned_ipa.sh
+
+artifacts:
+  - path: build/ipa/TamagoshiAW3-Series3-Unsigned.ipa
+    name: TamagoshiAW3-Series3-Unsigned

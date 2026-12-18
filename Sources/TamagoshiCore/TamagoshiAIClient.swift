@@ -1,0 +1,351 @@
+import Foundation
+
+public enum AIClientError: Error, Equatable {
+    case notConfigured
+    case invalidURL(String)
+    case httpError(code: Int, snippet: String)
+    case malformedResponse
+    case emptyResponse
+    case networkFailure(String)
+
+    public var shortDescriptionPL: String {
+        switch self {
+        case .notConfigured:
+            return "brak klucza API"
+        case .invalidURL:
+            return "błędny adres URL"
+        case .httpError(let code, _):
+            return "HTTP \(code)"
+        case .malformedResponse:
+            return "błędny JSON"
+        case .emptyResponse:
+            return "pusta odpowiedź"
+        case .networkFailure:
+            return "brak sieci/timeout"
+        }
+    }
+}
+
+public struct ParsedAIReply: Equatable {
+    public let text: String
+    public let moodDelta: Int
+
+    public init(text: String, moodDelta: Int) {
+        self.text = text
+        self.moodDelta = moodDelta
+    }
+}
+
+public struct AIExchangeResult: Equatable {
+    public let replyText: String
+    public let moodDelta: Int
+    public let isFromAI: Bool
+    public let status: AIServiceStatus
+
+    public init(replyText: String, moodDelta: Int, isFromAI: Bool, status: AIServiceStatus) {
+        self.replyText = replyText
+        self.moodDelta = moodDelta
+        self.isFromAI = isFromAI
+        self.status = status
+    }
+}
+
+public enum TamagoshiAIClient {
+    public static let maxHistoryCount: Int = 10
+    public static let maxOutputTokens: Int = 160
+    public static let requestTimeoutSeconds: TimeInterval = 18.0
+
+    public static func buildSystemPrompt(
+        config: AIConfig,
+        petState: PetState,
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "pl_PL")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "HH:mm, EEEE"
+        let timeStr = formatter.string(from: now)
+
+        let basePersona = config.customPersona.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? AIConfig.defaultPersonaPL
+            : config.customPersona
+
+        let statusBlock = """
+        [STAN ZWIERZAKA TERAZ]
+        Imię: \(petState.name) | Stadium: \(petState.stage.displayNamePL) | XP: \(petState.xp)
+        Sytość: \(Int(petState.hunger))% | Humor: \(Int(petState.happiness))% | Energia: \(Int(petState.energy))% | Czystość: \(Int(petState.hygiene))%
+        Kupy na ekranie: \(petState.poopCount) | Śpi: \(petState.isSleeping ? "tak" : "nie") | Hibernacja: \(petState.isHibernating ? "tak" : "nie")
+        Aktualna godzina użytkownika: \(timeStr)
+        """
+        return basePersona + "\n\n" + statusBlock
+    }
+
+    public static func buildURLRequest(
+        config: AIConfig,
+        petState: PetState,
+        history: [ChatTurn],
+        userMessage: String,
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current
+    ) throws -> URLRequest {
+        guard config.isConfiguredForOnline else {
+            throw AIClientError.notConfigured
+        }
+
+        let trimmedModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let systemPrompt = buildSystemPrompt(config: config, petState: petState, now: now, calendar: calendar)
+        let recentTurns = Array(history.suffix(8))
+
+        switch config.provider {
+        case .offline:
+            throw AIClientError.notConfigured
+
+        case .gemini:
+            let encodedModel = trimmedModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmedModel
+            let urlString = "\(config.trimmedBaseURL)/models/\(encodedModel):generateContent"
+            guard let url = URL(string: urlString) else {
+                throw AIClientError.invalidURL(urlString)
+            }
+
+            var contents: [[String: Any]] = []
+            for turn in recentTurns {
+                let geminiRole = turn.role == "user" ? "user" : "model"
+                contents.append([
+                    "role": geminiRole,
+                    "parts": [["text": turn.text]]
+                ])
+            }
+            contents.append([
+                "role": "user",
+                "parts": [["text": userMessage]]
+            ])
+
+            let payload: [String: Any] = [
+                "system_instruction": [
+                    "parts": [["text": systemPrompt]]
+                ],
+                "contents": contents,
+                "generationConfig": [
+                    "maxOutputTokens": maxOutputTokens,
+                    "temperature": 0.85
+                ]
+            ]
+
+            var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(config.trimmedAPIKey, forHTTPHeaderField: "x-goog-api-key")
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+            return req
+
+        case .openaiCompatible:
+            let base = config.trimmedBaseURL
+            let urlString = base.hasSuffix("/chat/completions") ? base : "\(base)/chat/completions"
+            guard let url = URL(string: urlString) else {
+                throw AIClientError.invalidURL(urlString)
+            }
+
+            var messages: [[String: String]] = [
+                ["role": "system", "content": systemPrompt]
+            ]
+            for turn in recentTurns {
+                let role = turn.role == "user" ? "user" : "assistant"
+                messages.append(["role": role, "content": turn.text])
+            }
+            messages.append(["role": "user", "content": userMessage])
+
+            let payload: [String: Any] = [
+                "model": trimmedModel,
+                "messages": messages,
+                "max_tokens": maxOutputTokens,
+                "temperature": 0.85
+            ]
+
+            var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !config.trimmedAPIKey.isEmpty {
+                req.setValue("Bearer \(config.trimmedAPIKey)", forHTTPHeaderField: "Authorization")
+            }
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+            return req
+        }
+    }
+
+    public static func parseAIResponse(
+        provider: AIProviderKind,
+        data: Data,
+        httpStatus: Int
+    ) throws -> ParsedAIReply {
+        guard (200...299).contains(httpStatus) else {
+            let rawSnippet = String(data: data.prefix(200), encoding: .utf8) ?? ""
+            throw AIClientError.httpError(code: httpStatus, snippet: rawSnippet)
+        }
+
+        guard let root = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
+            throw AIClientError.malformedResponse
+        }
+
+        let rawText: String?
+        switch provider {
+        case .gemini:
+            if let candidates = root["candidates"] as? [[String: Any]],
+               let first = candidates.first,
+               let content = first["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]] {
+                let joined = parts.compactMap { $0["text"] as? String }.joined(separator: " ")
+                rawText = joined
+            } else {
+                rawText = nil
+            }
+
+        case .openaiCompatible:
+            if let choices = root["choices"] as? [[String: Any]],
+               let first = choices.first,
+               let message = first["message"] as? [String: Any],
+               let content = message["content"] as? String {
+                rawText = content
+            } else {
+                rawText = nil
+            }
+
+        case .offline:
+            rawText = nil
+        }
+
+        guard let extracted = rawText?.trimmingCharacters(in: .whitespacesAndNewlines), !extracted.isEmpty else {
+            throw AIClientError.emptyResponse
+        }
+
+        return extractMoodTag(from: extracted)
+    }
+
+    public static func extractMoodTag(from rawText: String) -> ParsedAIReply {
+        let pattern = "\\[MOOD:([+-]?\\d+)\\]"
+        var moodDelta = 0
+        var cleaned = rawText
+
+        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+            let nsRange = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+            if let match = regex.firstMatch(in: cleaned, options: [], range: nsRange),
+               let valueRange = Range(match.range(at: 1), in: cleaned),
+               let parsedInt = Int(cleaned[valueRange]) {
+                moodDelta = Swift.max(-10, Swift.min(10, parsedInt))
+            }
+            cleaned = regex.stringByReplacingMatches(in: cleaned, options: [], range: nsRange, withTemplate: "")
+        }
+
+        let finalText = cleaned
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return ParsedAIReply(
+            text: finalText.isEmpty ? "Pik! *mruga pikselami*" : finalText,
+            moodDelta: moodDelta
+        )
+    }
+
+    public static func offlineReply(
+        for userMessage: String,
+        petState: PetState,
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current
+    ) -> String {
+        let lower = userMessage.lowercased()
+
+        if lower.contains("godzin") || lower.contains("czas") {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "pl_PL")
+            fmt.timeZone = calendar.timeZone
+            fmt.dateFormat = "HH:mm"
+            return "Jest \(fmt.string(from: now)). Moje 32-bitowe serce tyka jak szwajcarski zegarek!"
+        }
+        if lower.contains("kostk") || lower.contains("losuj") || lower.contains("rzut") {
+            let roll = Int.random(in: 1...6)
+            return "Rzucam pikselową kostką... Wypadło \(roll)!"
+        }
+        if lower.contains("żart") || lower.contains("suchar") {
+            return "Dlaczego Apple Watch Series 3 nie boi się ducha? Bo ma tylko 512 MB RAM i nie pamięta, czego się bać!"
+        }
+        if petState.isHibernating {
+            return "Nadaję z hibernacji... Kliknij Reanimuj, bo bez kawy nie myślę!"
+        }
+        if petState.poopCount > 0 {
+            return "Fajnie że piszesz, ale mam tu \(petState.poopCount) kupy na ekranie. Posprzątaj najpierw!"
+        }
+        if petState.hunger < 30.0 {
+            return "Burczy mi w brzuchu (\(Int(petState.hunger))%)! Nakarm mnie zanim zaczniemy pogaduchy."
+        }
+        if TamagoshiEngine.isNightWindow(at: now, calendar: calendar) {
+            return "Późno już... Ale dla Ciebie jeszcze mrugam pikselami. Tryb offline aktywny."
+        }
+        if petState.happiness >= 80.0 {
+            return "Super humor (\(Int(petState.happiness))%)! Wpisz klucz AI na iPhonie, a pogadamy na serio."
+        }
+        return "Słyszę Cię! Jestem w trybie offline — skonfiguruj Gemini lub Grok w apce na iPhonie 16 Pro."
+    }
+
+    public static func sendChat(
+        config: AIConfig,
+        petState: PetState,
+        history: [ChatTurn],
+        userMessage: String,
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current,
+        session: URLSession = .shared
+    ) async -> AIExchangeResult {
+        if !config.isConfiguredForOnline {
+            let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
+            return AIExchangeResult(
+                replyText: text,
+                moodDelta: 1,
+                isFromAI: false,
+                status: .unconfigured
+            )
+        }
+
+        do {
+            let request = try buildURLRequest(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage,
+                now: now,
+                calendar: calendar
+            )
+            let (data, response) = try await session.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
+            }
+            let parsed = try parseAIResponse(
+                provider: config.provider,
+                data: data,
+                httpStatus: httpResponse.statusCode
+            )
+            let label = config.provider == .gemini ? "Gemini" : config.model
+            return AIExchangeResult(
+                replyText: parsed.text,
+                moodDelta: parsed.moodDelta,
+                isFromAI: true,
+                status: .okOnline(providerLabel: label)
+            )
+        } catch let err as AIClientError {
+            let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
+            return AIExchangeResult(
+                replyText: text,
+                moodDelta: 0,
+                isFromAI: false,
+                status: .fallbackOffline(errorSummary: err.shortDescriptionPL)
+            )
+        } catch {
+            let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
+            return AIExchangeResult(
+                replyText: text,
+                moodDelta: 0,
+                isFromAI: false,
+                status: .fallbackOffline(errorSummary: "brak sieci")
+            )
+        }
+    }
+}

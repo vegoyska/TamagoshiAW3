@@ -1,0 +1,122 @@
+import XCTest
+@testable import TamagoshiCore
+
+final class TamagoshiCoreTests: XCTestCase {
+    private func warsawCalendar() -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+        return cal
+    }
+
+    private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {
+        let cal = warsawCalendar()
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = 0
+        return cal.date(from: comps)!
+    }
+
+    func testNightWindowMidnightAndDSTWarsaw() {
+        let cal = warsawCalendar()
+        // Regular midnight wrap
+        XCTAssertFalse(TamagoshiEngine.isNightWindow(at: makeDate(year: 2026, month: 6, day: 15, hour: 22, minute: 29), calendar: cal))
+        XCTAssertTrue(TamagoshiEngine.isNightWindow(at: makeDate(year: 2026, month: 6, day: 15, hour: 22, minute: 30), calendar: cal))
+        XCTAssertTrue(TamagoshiEngine.isNightWindow(at: makeDate(year: 2026, month: 6, day: 16, hour: 1, minute: 15), calendar: cal))
+        XCTAssertTrue(TamagoshiEngine.isNightWindow(at: makeDate(year: 2026, month: 6, day: 16, hour: 6, minute: 59), calendar: cal))
+        XCTAssertFalse(TamagoshiEngine.isNightWindow(at: makeDate(year: 2026, month: 6, day: 16, hour: 7, minute: 0), calendar: cal))
+
+        // Spring DST 23h night (2026-03-29 Europe/Warsaw jumps 02:00 -> 03:00)
+        let beforeSpring = makeDate(year: 2026, month: 3, day: 28, hour: 23, minute: 30)
+        let afterSpring = makeDate(year: 2026, month: 3, day: 29, hour: 3, minute: 30)
+        XCTAssertEqual(afterSpring.timeIntervalSince(beforeSpring), 3.0 * 3600.0, accuracy: 1.0)
+        XCTAssertTrue(TamagoshiEngine.isNightWindow(at: afterSpring, calendar: cal))
+
+        // Autumn DST 25h night (2026-10-25 Europe/Warsaw repeats 02:00..03:00)
+        let beforeAutumn = makeDate(year: 2026, month: 10, day: 24, hour: 23, minute: 30)
+        let afterAutumn = makeDate(year: 2026, month: 10, day: 25, hour: 4, minute: 30)
+        XCTAssertEqual(afterAutumn.timeIntervalSince(beforeAutumn), 6.0 * 3600.0, accuracy: 1.0)
+        XCTAssertTrue(TamagoshiEngine.isNightWindow(at: afterAutumn, calendar: cal))
+    }
+
+    func testNegativeClockDeltaDoesNotCorruptState() {
+        let t1 = makeDate(year: 2026, month: 12, day: 18, hour: 14, minute: 0)
+        let t0 = t1.addingTimeInterval(-3600)
+        var state = PetState(stage: .baby, hunger: 75, happiness: 80, energy: 70, hygiene: 90, createdAt: t1, lastUpdatedAt: t1, lastPoopCheckAt: t1)
+        TamagoshiEngine.advanceTime(state: &state, now: t0, calendar: warsawCalendar())
+        XCTAssertEqual(state.hunger, 75)
+        XCTAssertEqual(state.energy, 70)
+        XCTAssertEqual(state.lastUpdatedAt, t1)
+    }
+
+    func testEvolutionAndPetCooldownHysteresis() {
+        let t0 = makeDate(year: 2026, month: 12, day: 18, hour: 12, minute: 0)
+        var state = PetState(stage: .egg, xp: 10, createdAt: t0, lastUpdatedAt: t0, lastPoopCheckAt: t0)
+        let outcome = TamagoshiEngine.perform(.feed, state: &state, now: t0, calendar: warsawCalendar())
+        XCTAssertEqual(outcome.evolvedTo, .baby)
+        XCTAssertEqual(state.stage, .baby)
+
+        let xpBefore = state.xp
+        _ = TamagoshiEngine.perform(.pet, state: &state, now: t0.addingTimeInterval(1), calendar: warsawCalendar())
+        XCTAssertEqual(state.xp, xpBefore + 3)
+
+        // Second pet within 15s cooldown gives 0 XP
+        _ = TamagoshiEngine.perform(.pet, state: &state, now: t0.addingTimeInterval(5), calendar: warsawCalendar())
+        XCTAssertEqual(state.xp, xpBefore + 3)
+
+        // After 16s cooldown gives +3 XP again
+        _ = TamagoshiEngine.perform(.pet, state: &state, now: t0.addingTimeInterval(17), calendar: warsawCalendar())
+        XCTAssertEqual(state.xp, xpBefore + 6)
+    }
+
+    func testLongOfflineEntersHibernationAndRevivesCleanly() {
+        let t0 = makeDate(year: 2026, month: 12, day: 1, hour: 12, minute: 0)
+        let tLater = t0.addingTimeInterval(72 * 3600)
+        var state = PetState(stage: .teen, hunger: 50, happiness: 50, energy: 50, hygiene: 50, createdAt: t0, lastUpdatedAt: t0, lastPoopCheckAt: t0)
+        TamagoshiEngine.advanceTime(state: &state, now: tLater, calendar: warsawCalendar())
+        XCTAssertTrue(state.isHibernating)
+        XCTAssertEqual(state.hunger, 0)
+        XCTAssertEqual(state.energy, 0)
+
+        let feedAttempt = TamagoshiEngine.perform(.feed, state: &state, now: tLater, calendar: warsawCalendar())
+        XCTAssertFalse(feedAttempt.didApply)
+
+        let revive = TamagoshiEngine.perform(.revive, state: &state, now: tLater, calendar: warsawCalendar())
+        XCTAssertTrue(revive.didApply)
+        XCTAssertFalse(state.isHibernating)
+        XCTAssertEqual(state.hunger, 50)
+    }
+
+    func testGeminiRequestUsesHeaderNotQueryKeyAndParsesMoodTag() throws {
+        let config = AIConfig(provider: .gemini, apiKey: "TEST_SECRET_KEY", model: "gemini-2.5-flash")
+        let req = try TamagoshiAIClient.buildURLRequest(
+            config: config,
+            petState: PetState(),
+            history: [],
+            userMessage: "Cześć Piksel!"
+        )
+        XCTAssertEqual(req.value(forHTTPHeaderField: "x-goog-api-key"), "TEST_SECRET_KEY")
+        XCTAssertFalse(req.url?.absoluteString.contains("TEST_SECRET_KEY") ?? true)
+
+        let json = """
+        {"candidates":[{"content":{"parts":[{"text":"Hej! Jestem gotowy na akcję! [MOOD:+7]"}]}}]}
+        """.data(using: .utf8)!
+        let parsed = try TamagoshiAIClient.parseAIResponse(provider: .gemini, data: json, httpStatus: 200)
+        XCTAssertEqual(parsed.text, "Hej! Jestem gotowy na akcję!")
+        XCTAssertEqual(parsed.moodDelta, 7)
+    }
+
+    func testNon200ThrowsTypedHTTPError() {
+        let errBody = "{\"error\":\"rate limit\"}".data(using: .utf8)!
+        XCTAssertThrowsError(try TamagoshiAIClient.parseAIResponse(provider: .openaiCompatible, data: errBody, httpStatus: 429)) { error in
+            guard case AIClientError.httpError(let code, _) = error else {
+                XCTFail("Expected httpError, got \(error)")
+                return
+            }
+            XCTAssertEqual(code, 429)
+        }
+    }
+}

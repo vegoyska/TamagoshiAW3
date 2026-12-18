@@ -1,0 +1,25 @@
+# Xcode & build artifacts
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+*.ipa
+*.xcarchive
+*.dSYM
+*.xcuserdatad
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS & Secrets
+.DS_Store
+Thumbs.db
+.env
+*.p12
+*.mobileprovision
