@@ -14,24 +14,9 @@ fi
 echo "=== 2. Running SwiftPM unit tests (TamagoshiCoreTests) ==="
 swift test
 
-echo "=== 3. Generating Xcode project with XcodeGen ==="
-XCODEGEN_BIN="$(command -v xcodegen || true)"
-if [ -z "${XCODEGEN_BIN}" ]; then
-  # Prebuilt release binary (avoids Homebrew compiling cmake & deps from source on old macOS)
-  mkdir -p build/tools
-  curl -fsSL -o build/tools/xcodegen.zip \
-    "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip"
-  unzip -q -o build/tools/xcodegen.zip -d build/tools
-  XCODEGEN_BIN="$(find build/tools -type f -name xcodegen -perm -u+x | head -n 1)"
-  if [ -z "${XCODEGEN_BIN}" ]; then
-    echo "ERROR: xcodegen binary not found in downloaded archive"
-    find build/tools -maxdepth 4
-    exit 1
-  fi
-fi
-echo "Using xcodegen: ${XCODEGEN_BIN} ($("${XCODEGEN_BIN}" --version || true))"
-mkdir -p build
-"${XCODEGEN_BIN}" generate --spec project.yml
+echo "=== 3. Generating Xcode project via Python (no XcodeGen dependency) ==="
+python3 scripts/generate_assets.py
+python3 scripts/generate_xcodeproj.py
 
 echo "=== 4. Archiving unsigned iOS + embedded watchOS 8 (armv7k + arm64_32) app ==="
 rm -rf build/TamagoshiAW3.xcarchive build/ipa
