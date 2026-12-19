@@ -11,59 +11,98 @@ if [ "${XCODE_MAJOR}" -ge 15 ]; then
   exit 1
 fi
 
-echo "=== 2. Checking watchOS SDK availability ==="
+echo "=== 2. Checking installed SDKs ==="
 xcodebuild -showsdks
-if ! xcodebuild -showsdks | grep -q "watchos"; then
-  echo "watchOS SDK not installed on this runner — downloading watchOS platform via xcodebuild..."
-  xcodebuild -downloadPlatform watchOS
-  echo "Re-checking installed SDKs after download:"
-  xcodebuild -showsdks
-  if ! xcodebuild -showsdks | grep -q "watchos"; then
-    echo "ERROR: watchOS SDK is still unavailable after -downloadPlatform watchOS!"
-    exit 1
-  fi
-fi
 
 echo "=== 3. Running SwiftPM unit tests (TamagoshiCoreTests) ==="
 swift test
 
-echo "=== 4. Generating Xcode project & Info.plists via Python ==="
+echo "=== 4. Generating assets and decoupled Xcode project via Python ==="
 python3 scripts/generate_assets.py
 python3 scripts/generate_xcodeproj.py
 
-echo "=== 5. Archiving unsigned iOS + embedded watchOS 8 (armv7k + arm64_32) app ==="
-rm -rf build/TamagoshiAW3.xcarchive build/ipa
-xcodebuild clean archive \
+SYMROOT_DIR="$(pwd)/build/sym"
+rm -rf "${SYMROOT_DIR}" build/ipa
+
+build_watch() {
+  xcodebuild build \
+    -project TamagoshiAW3.xcodeproj \
+    -target TamagoshiWatch \
+    -configuration Release \
+    -sdk watchos \
+    ARCHS="armv7k arm64_32" \
+    ONLY_ACTIVE_ARCH=NO \
+    SYMROOT="${SYMROOT_DIR}" \
+    CODE_SIGN_IDENTITY="" \
+    CODE_SIGNING_REQUIRED=NO \
+    CODE_SIGNING_ALLOWED=NO \
+    ENABLE_BITCODE=NO
+}
+
+echo "=== 5. Building TamagoshiWatch (watchOS 8.0: armv7k + arm64_32) ==="
+if ! build_watch; then
+  echo "Initial watchOS build failed — attempting 'xcodebuild -downloadPlatform watchOS' and retrying once..."
+  xcodebuild -downloadPlatform watchOS
+  build_watch
+fi
+
+echo "=== 6. Building TamagoshiHost (iOS 15.0: arm64) ==="
+xcodebuild build \
   -project TamagoshiAW3.xcodeproj \
-  -scheme TamagoshiHost \
+  -target TamagoshiHost \
   -configuration Release \
-  -destination "generic/platform=iOS" \
-  -archivePath build/TamagoshiAW3.xcarchive \
+  -sdk iphoneos \
+  ARCHS="arm64" \
+  ONLY_ACTIVE_ARCH=NO \
+  SYMROOT="${SYMROOT_DIR}" \
   CODE_SIGN_IDENTITY="" \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGNING_ALLOWED=NO \
   ENABLE_BITCODE=NO
 
-APP_PATH="build/TamagoshiAW3.xcarchive/Products/Applications/TamagoshiHost.app"
-WATCH_BIN="${APP_PATH}/Watch/TamagoshiWatch.app/TamagoshiWatch"
+HOST_APP="${SYMROOT_DIR}/Release-iphoneos/TamagoshiHost.app"
+WATCH_APP="${SYMROOT_DIR}/Release-watchos/TamagoshiWatch.app"
 
-echo "=== 6. Verifying embedded Watch bundle and armv7k slice ==="
-if [ ! -f "${WATCH_BIN}" ]; then
-  echo "ERROR: Embedded watch binary not found at ${WATCH_BIN}!"
-  find build/TamagoshiAW3.xcarchive -maxdepth 5
+if [ ! -d "${WATCH_APP}" ]; then
+  echo "ERROR: TamagoshiWatch.app not found at ${WATCH_APP}"
+  find "${SYMROOT_DIR}" -maxdepth 4
+  exit 1
+fi
+if [ ! -d "${HOST_APP}" ]; then
+  echo "ERROR: TamagoshiHost.app not found at ${HOST_APP}"
+  find "${SYMROOT_DIR}" -maxdepth 4
   exit 1
 fi
 
-LIPO_OUT="$(lipo -info "${WATCH_BIN}")"
-echo "Watch binary architectures: ${LIPO_OUT}"
-if [[ "${LIPO_OUT}" != *"armv7k"* ]]; then
-  echo "ERROR: Missing armv7k slice! Binary will NOT run on Apple Watch Series 3."
+echo "=== 7. Embedding TamagoshiWatch.app into TamagoshiHost.app/Watch/ ==="
+rm -rf "${HOST_APP}/Watch"
+mkdir -p "${HOST_APP}/Watch"
+cp -R "${WATCH_APP}" "${HOST_APP}/Watch/"
+
+HOST_BIN="${HOST_APP}/TamagoshiHost"
+WATCH_BIN="${HOST_APP}/Watch/TamagoshiWatch.app/TamagoshiWatch"
+
+echo "=== 8. Verifying Mach-O architectures (arm64 host + armv7k watch) ==="
+HOST_LIPO="$(lipo -info "${HOST_BIN}")"
+WATCH_LIPO="$(lipo -info "${WATCH_BIN}")"
+echo "iOS Host binary:   ${HOST_LIPO}"
+echo "Watch app binary:  ${WATCH_LIPO}"
+
+if [[ "${HOST_LIPO}" != *"arm64"* ]]; then
+  echo "ERROR: Missing arm64 slice in TamagoshiHost!"
+  exit 1
+fi
+if [[ "${WATCH_LIPO}" != *"armv7k"* ]]; then
+  echo "ERROR: Missing armv7k slice in TamagoshiWatch! Binary will NOT run on Apple Watch Series 3."
   exit 1
 fi
 
-echo "=== 7. Packaging WatchBridge-compatible unsigned IPA ==="
+echo "=== 9. Verifying compiled Watch Info.plist ==="
+plutil -p "${HOST_APP}/Watch/TamagoshiWatch.app/Info.plist"
+
+echo "=== 10. Packaging WatchBridge-compatible unsigned IPA ==="
 mkdir -p build/ipa/Payload
-cp -R "${APP_PATH}" build/ipa/Payload/
+cp -R "${HOST_APP}" build/ipa/Payload/
 (
   cd build/ipa
   zip -qr "TamagoshiAW3-Series3-Unsigned.ipa" Payload

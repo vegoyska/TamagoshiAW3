@@ -146,19 +146,26 @@ def check_project_and_ci() -> list[str]:
         if b"\r" in sh_raw:
             errors.append("build_unsigned_ipa.sh must use LF line endings (found CR)")
         sh_text = sh_raw.decode("utf-8")
-        if "-sdk iphoneos" in sh_text:
-            errors.append("build_unsigned_ipa.sh must NOT pass '-sdk iphoneos' (breaks embedded watchOS target); use '-destination \"generic/platform=iOS\"'")
         for token in [
-            "armv7k",
+            "-target TamagoshiWatch",
+            "-sdk watchos",
+            'ARCHS="armv7k arm64_32"',
+            "-target TamagoshiHost",
+            "-sdk iphoneos",
+            'ARCHS="arm64"',
             "lipo -info",
-            '-destination "generic/platform=iOS"',
-            "-scheme TamagoshiHost",
-            "-downloadPlatform watchOS",
+            "armv7k",
             "CODE_SIGNING_ALLOWED=NO",
             "TamagoshiAW3-Series3-Unsigned.ipa",
         ]:
             if token not in sh_text:
                 errors.append(f"build_unsigned_ipa.sh missing required check/token: {token}")
+
+        gen_proj_path = ROOT / "scripts" / "generate_xcodeproj.py"
+        if gen_proj_path.exists():
+            gen_text = gen_proj_path.read_text(encoding="utf-8")
+            if "PBXTargetDependency" in gen_text:
+                errors.append("generate_xcodeproj.py must keep TamagoshiHost and TamagoshiWatch decoupled (no cross-SDK PBXTargetDependency)")
 
     swift_tests_dir = ROOT / "Tests"
     if swift_tests_dir.exists():
