@@ -152,6 +152,8 @@ def check_project_and_ci() -> list[str]:
             "armv7k",
             "lipo -info",
             '-destination "generic/platform=iOS"',
+            "-scheme TamagoshiHost",
+            "-downloadPlatform watchOS",
             "CODE_SIGNING_ALLOWED=NO",
             "TamagoshiAW3-Series3-Unsigned.ipa",
         ]:

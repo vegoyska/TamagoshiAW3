@@ -11,14 +11,27 @@ if [ "${XCODE_MAJOR}" -ge 15 ]; then
   exit 1
 fi
 
-echo "=== 2. Running SwiftPM unit tests (TamagoshiCoreTests) ==="
+echo "=== 2. Checking watchOS SDK availability ==="
+xcodebuild -showsdks
+if ! xcodebuild -showsdks | grep -q "watchos"; then
+  echo "watchOS SDK not installed on this runner — downloading watchOS platform via xcodebuild..."
+  xcodebuild -downloadPlatform watchOS
+  echo "Re-checking installed SDKs after download:"
+  xcodebuild -showsdks
+  if ! xcodebuild -showsdks | grep -q "watchos"; then
+    echo "ERROR: watchOS SDK is still unavailable after -downloadPlatform watchOS!"
+    exit 1
+  fi
+fi
+
+echo "=== 3. Running SwiftPM unit tests (TamagoshiCoreTests) ==="
 swift test
 
-echo "=== 3. Generating Xcode project via Python (no XcodeGen dependency) ==="
+echo "=== 4. Generating Xcode project & Info.plists via Python ==="
 python3 scripts/generate_assets.py
 python3 scripts/generate_xcodeproj.py
 
-echo "=== 4. Archiving unsigned iOS + embedded watchOS 8 (armv7k + arm64_32) app ==="
+echo "=== 5. Archiving unsigned iOS + embedded watchOS 8 (armv7k + arm64_32) app ==="
 rm -rf build/TamagoshiAW3.xcarchive build/ipa
 xcodebuild clean archive \
   -project TamagoshiAW3.xcodeproj \
@@ -34,7 +47,7 @@ xcodebuild clean archive \
 APP_PATH="build/TamagoshiAW3.xcarchive/Products/Applications/TamagoshiHost.app"
 WATCH_BIN="${APP_PATH}/Watch/TamagoshiWatch.app/TamagoshiWatch"
 
-echo "=== 5. Verifying embedded Watch bundle and armv7k slice ==="
+echo "=== 6. Verifying embedded Watch bundle and armv7k slice ==="
 if [ ! -f "${WATCH_BIN}" ]; then
   echo "ERROR: Embedded watch binary not found at ${WATCH_BIN}!"
   find build/TamagoshiAW3.xcarchive -maxdepth 5
@@ -48,7 +61,7 @@ if [[ "${LIPO_OUT}" != *"armv7k"* ]]; then
   exit 1
 fi
 
-echo "=== 6. Packaging WatchBridge-compatible unsigned IPA ==="
+echo "=== 7. Packaging WatchBridge-compatible unsigned IPA ==="
 mkdir -p build/ipa/Payload
 cp -R "${APP_PATH}" build/ipa/Payload/
 (

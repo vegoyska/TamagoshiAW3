@@ -4,16 +4,36 @@ image: macos-ventura
 build_script:
   - sh: |
       set -e
-      if [ -d "/Applications/Xcode-14.3.1.app" ]; then
-        sudo xcode-select -switch /Applications/Xcode-14.3.1.app/Contents/Developer
-      elif [ -d "/Applications/Xcode-14.3.app" ]; then
-        sudo xcode-select -switch /Applications/Xcode-14.3.app/Contents/Developer
-      else
-        X14=$(ls -d /Applications/Xcode-14*.app 2>/dev/null | head -n 1 || true)
-        if [ -n "$X14" ]; then
-          sudo xcode-select -switch "$X14/Contents/Developer"
+      echo "=== Available Xcode versions ==="
+      ls -d /Applications/Xcode*.app || true
+
+      CHOSEN=""
+      # First pass: prefer Xcode 14.x (or 13.x fallback) that already has watchOS SDK installed
+      for candidate in /Applications/Xcode-14.3.1.app /Applications/Xcode-14.3.app /Applications/Xcode-14*.app /Applications/Xcode-13*.app; do
+        if [ -d "$candidate" ]; then
+          if DEVELOPER_DIR="$candidate/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q "watchos"; then
+            CHOSEN="$candidate"
+            echo "Found pre-installed watchOS SDK in: $CHOSEN"
+            break
+          fi
         fi
+      done
+
+      # Second pass: fall back to newest Xcode 14.x (build script will run xcodebuild -downloadPlatform watchOS)
+      if [ -z "$CHOSEN" ]; then
+        for candidate in /Applications/Xcode-14.3.1.app /Applications/Xcode-14.3.app /Applications/Xcode-14*.app; do
+          if [ -d "$candidate" ]; then
+            CHOSEN="$candidate"
+            break
+          fi
+        done
       fi
+
+      if [ -n "$CHOSEN" ]; then
+        echo "Selecting Xcode: $CHOSEN"
+        sudo xcode-select -switch "$CHOSEN/Contents/Developer"
+      fi
+
       chmod +x scripts/build_unsigned_ipa.sh
       bash scripts/build_unsigned_ipa.sh
 
