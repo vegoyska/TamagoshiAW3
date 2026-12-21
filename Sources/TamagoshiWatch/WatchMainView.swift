@@ -341,15 +341,7 @@ struct WatchMainView: View {
                 .padding(.top, 4)
             }
 
-            // 3D Spatial Diorama Stage with Depth Parallax Layers!
             ZStack {
-                // Depth Layer 1 (Far Background Bokeh Stars — inverse parallax)
-                spatialBackgroundBokeh(width: width)
-
-                // Depth Layer 2 (3D Perspective Glowing Floor Platform & Dynamic Contact Shadow)
-                spatialFloorPedestal(petSize: petSize)
-
-                // Fluid Iridescent "Muse" AI / Speaking Aurora Halo
                 if viewModel.voicePhase != .idle || viewModel.isSpeakingActive {
                     voiceListeningHalo
                 }
@@ -371,10 +363,6 @@ struct WatchMainView: View {
                         y: viewModel.petScale * viewModel.petSquashY
                     )
                     .rotationEffect(.degrees(viewModel.petTiltAngle))
-                    .rotation3DEffect(
-                        .degrees(Double(viewModel.tiltOffsetX) * 1.15 + viewModel.petTiltAngle * 0.40),
-                        axis: (x: 0.0, y: 1.0, z: 0.0)
-                    )
                     .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX, y: viewModel.petBounceY - 2.0)
                     .animation(.interpolatingSpring(stiffness: 230, damping: 16), value: viewModel.petTiltAngle)
                     .animation(.interpolatingSpring(stiffness: 240, damping: 17), value: viewModel.petSquashX)
@@ -458,70 +446,6 @@ struct WatchMainView: View {
                 bottomIconBar(width: width)
             }
         }
-    }
-
-    /// Far background dreamy pastel stars & soft depth bokeh (shifts opposite to tilt for 3D depth!)
-    @ViewBuilder
-    private func spatialBackgroundBokeh(width: CGFloat) -> some View {
-        let px = -viewModel.tiltOffsetX * 0.55
-        ZStack {
-            Circle()
-                .fill(Color(red: 0.85, green: 0.52, blue: 1.0).opacity(0.14))
-                .frame(width: 26, height: 26)
-                .offset(x: -width * 0.26 + px, y: -24)
-            Circle()
-                .fill(Color(red: 1.0, green: 0.62, blue: 0.82).opacity(0.13))
-                .frame(width: 22, height: 22)
-                .offset(x: width * 0.25 + px, y: -20)
-            Circle()
-                .fill(Color(red: 1.0, green: 0.92, blue: 0.66).opacity(viewModel.breathPhase ? 0.55 : 0.25))
-                .frame(width: 3.5, height: 3.5)
-                .offset(x: -width * 0.20 + px, y: -30)
-            Circle()
-                .fill(Color(red: 0.68, green: 0.92, blue: 1.0).opacity(viewModel.breathPhase ? 0.30 : 0.60))
-                .frame(width: 3.5, height: 3.5)
-                .offset(x: width * 0.21 + px, y: -28)
-        }
-        .animation(.easeInOut(duration: 0.65), value: viewModel.breathPhase)
-        .allowsHitTesting(false)
-    }
-
-    /// 3D perspective glowing floor platform + dynamic reactive contact shadow beneath the pet!
-    @ViewBuilder
-    private func spatialFloorPedestal(petSize: CGFloat) -> some View {
-        let floorShift = (viewModel.petOffsetX + viewModel.tiltOffsetX) * 0.45
-        let shadowScale: CGFloat = max(0.72, min(1.06, 1.0 + viewModel.petBounceY * 0.025))
-        ZStack {
-            // Glowing 3D pastel stage rug / platform in perspective
-            Ellipse()
-                .fill(
-                    RadialGradient(
-                        gradient: Gradient(colors: [
-                            Color(red: 0.78, green: 0.42, blue: 0.70).opacity(0.42),
-                            Color(red: 0.44, green: 0.20, blue: 0.44).opacity(0.24),
-                            Color.clear
-                        ]),
-                        center: .center,
-                        startRadius: 4,
-                        endRadius: 56
-                    )
-                )
-                .frame(width: 112, height: 26)
-                .overlay(
-                    Ellipse()
-                        .stroke(Color(red: 1.0, green: 0.74, blue: 0.92).opacity(0.26), lineWidth: 1.0)
-                        .frame(width: 94, height: 20)
-                )
-                .offset(x: floorShift * 0.6, y: petSize * 0.38)
-
-            // Dynamic 3D ground contact shadow directly under the pet's feet
-            Ellipse()
-                .fill(Color.black.opacity(0.48))
-                .frame(width: petSize * 0.54 * shadowScale, height: 11 * shadowScale)
-                .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX, y: petSize * 0.37)
-                .animation(.interpolatingSpring(stiffness: 210, damping: 16), value: shadowScale)
-        }
-        .allowsHitTesting(false)
     }
 
     @ViewBuilder

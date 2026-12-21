@@ -175,95 +175,14 @@ public enum KawaiiArtworkRenderer {
         ) else {
             return nil
         }
-        // Smooth HD anti-aliased 3D vinyl/plush rendering!
-        ctx.setShouldAntialias(true)
-        ctx.setAllowsAntialiasing(true)
-        ctx.interpolationQuality = .high
+        ctx.setShouldAntialias(false)
+        ctx.setAllowsAntialiasing(false)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         // Flip Y so (0, 0) is top-left and logical coordinates are 0...100
         ctx.translateBy(x: 0, y: CGFloat(pxSize))
         ctx.scaleBy(x: CGFloat(pxSize) / 100.0, y: -CGFloat(pxSize) / 100.0)
         return ctx
-    }
-
-    /// Automatic 3D spherical volumetric lighting (off-center top-left key light + smooth form shadow + soft specular sheen)!
-    private static func fill3DEllipseGradient(_ ctx: CGContext, rect: CGRect, baseColor: CGColor) {
-        let comps = baseColor.components ?? [1.0, 0.9, 0.95, 1.0]
-        let r = comps.count >= 3 ? comps[0] : 1.0
-        let g = comps.count >= 3 ? comps[1] : 0.9
-        let b = comps.count >= 3 ? comps[2] : 0.95
-        let a = comps.last ?? 1.0
-
-        // If translucent (blush, eye sheen, cast shadow), render soft radial airbrush falloff!
-        if a < 0.92 {
-            let c0 = CGColor(colorSpace: rgbSpace, components: [r, g, b, a])!
-            let c1 = CGColor(colorSpace: rgbSpace, components: [r, g, b, 0.0])!
-            if let grad = CGGradient(colorsSpace: rgbSpace, colors: [c0, c1] as CFArray, locations: [0.0, 1.0]) {
-                ctx.saveGState()
-                ctx.addEllipse(in: rect)
-                ctx.clip()
-                let cx = rect.midX
-                let cy = rect.midY
-                let rx = max(0.5, rect.width * 0.5)
-                let ry = max(0.5, rect.height * 0.5)
-                ctx.translateBy(x: cx, y: cy)
-                ctx.scaleBy(x: rx, y: ry)
-                ctx.drawRadialGradient(grad, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1.0, options: [.drawsAfterEndLocation])
-                ctx.restoreGState()
-                return
-            }
-        }
-
-        // Solid body/head/limb: compute 3D lit crown, mid-tone, and warm deep 3D shadow
-        let lum = 0.299 * r + 0.587 * g + 0.114 * b
-        if lum < 0.22 {
-            // Very dark element (pupil) -> keep crisp deep glossy fill
-            ctx.setFillColor(baseColor)
-            ctx.fillEllipse(in: rect)
-            return
-        }
-
-        let hi = CGColor(
-            colorSpace: rgbSpace,
-            components: [min(1.0, r + (1.0 - r) * 0.55), min(1.0, g + (1.0 - g) * 0.55), min(1.0, b + (1.0 - b) * 0.55), a]
-        )!
-        let mid = baseColor
-        let shd = CGColor(
-            colorSpace: rgbSpace,
-            components: [max(0.0, r * 0.76), max(0.0, g * 0.70), max(0.0, b * 0.78), a]
-        )!
-        let rim = CGColor(
-            colorSpace: rgbSpace,
-            components: [min(1.0, r * 0.88 + 0.08), min(1.0, g * 0.82 + 0.05), min(1.0, b * 0.90 + 0.09), a]
-        )!
-
-        let locs: [CGFloat] = [0.0, 0.36, 0.82, 1.0]
-        guard let grad = CGGradient(colorsSpace: rgbSpace, colors: [hi, mid, shd, rim] as CFArray, locations: locs) else {
-            ctx.setFillColor(baseColor)
-            ctx.fillEllipse(in: rect)
-            return
-        }
-
-        ctx.saveGState()
-        ctx.addEllipse(in: rect)
-        ctx.clip()
-        let cx = rect.midX
-        let cy = rect.midY
-        let rx = max(0.5, rect.width * 0.5)
-        let ry = max(0.5, rect.height * 0.5)
-        ctx.translateBy(x: cx, y: cy)
-        ctx.scaleBy(x: rx, y: ry)
-        // Top-left 3D studio key light (-0.34, -0.36) -> spherical volume shading!
-        ctx.drawRadialGradient(
-            grad,
-            startCenter: CGPoint(x: -0.34, y: -0.36),
-            startRadius: 0.04,
-            endCenter: CGPoint(x: 0.06, y: 0.10),
-            endRadius: 1.18,
-            options: [.drawsAfterEndLocation]
-        )
-        ctx.restoreGState()
     }
 
     private static func drawEllipse(
@@ -273,16 +192,12 @@ public enum KawaiiArtworkRenderer {
     ) {
         let rect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2.0, height: ry * 2.0)
         if let f = fill {
-            if rx >= 3.2 && ry >= 2.2 {
-                fill3DEllipseGradient(ctx, rect: rect, baseColor: f)
-            } else {
-                ctx.setFillColor(f)
-                ctx.fillEllipse(in: rect)
-            }
+            ctx.setFillColor(f)
+            ctx.fillEllipse(in: rect)
         }
         if let s = stroke, lineWidth > 0 {
             ctx.setStrokeColor(s)
-            ctx.setLineWidth(lineWidth * 0.72)
+            ctx.setLineWidth(lineWidth)
             ctx.strokeEllipse(in: rect)
         }
     }
@@ -420,7 +335,7 @@ public enum KawaiiArtworkRenderer {
         lock.unlock()
 
         // Smooth HD 160x160 3D volumetric vinyl-toy canvas (cached in RAM for effortless 60 FPS!)
-        guard let ctx = makeCanvas(pxSize: 160) else { return nil }
+        guard let ctx = makeCanvas(pxSize: 48) else { return nil }
 
         // Soft 3D ambient occlusion ground contact shadow beneath the character!
         drawEllipse(ctx, cx: 50.0, cy: 90.5, rx: 24.0, ry: 5.5, fill: rgba(18, 6, 16, 0.55))
@@ -1049,7 +964,8 @@ public enum KawaiiArtworkRenderer {
         ctx.rotate(by: angleDeg * CGFloat.pi / 180.0)
 
         let podRect = CGRect(x: -rx, y: -ry, width: rx * 2.0, height: ry * 2.0)
-        fill3DEllipseGradient(ctx, rect: podRect, baseColor: colTraceRed)
+        ctx.setFillColor(colTraceRed)
+        ctx.fillEllipse(in: podRect)
 
         // Clip to pod ellipse and fill lower 34% with Spider-Man navy-blue boot tip
         ctx.saveGState()
@@ -1227,7 +1143,7 @@ public enum KawaiiArtworkRenderer {
         }
         lock.unlock()
 
-        let iconPx = (kind == .miniHeart) ? 24 : 56
+        let iconPx = (kind == .miniHeart) ? 10 : 18
         guard let ctx = makeCanvas(pxSize: iconPx) else { return nil }
 
         switch kind {
@@ -1444,7 +1360,7 @@ public struct KawaiiBunnyView: View {
             isTalkingOpen: isTalkingOpen
         ) {
             Image(decorative: cgImage, scale: 2.0)
-                .interpolation(.high)
+                .interpolation(.none)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
@@ -1469,7 +1385,7 @@ public struct KawaiiIconView: View {
     public var body: some View {
         if let cgImage = KawaiiArtworkRenderer.iconImage(kind: kind) {
             Image(decorative: cgImage, scale: 2.0)
-                .interpolation(.high)
+                .interpolation(.none)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
