@@ -75,42 +75,44 @@ struct WatchSettingsView: View {
                         .foregroundColor(.yellow)
                 }
 
-                // Toggle screen orientation (landscape 90 / -90 / portrait)
-                Button(action: { viewModel.cycleOrientationMode() }) {
-                    Text("🔄 Ekran: \(viewModel.aiConfig.orientationMode.labelPL)")
-                        .font(.system(size: 11, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(.purple)
-
-                Button(action: { viewModel.toggleCrownAutoConfirm() }) {
-                    Text(viewModel.aiConfig.crownAutoConfirm ? "👑 Auto-OK koronką: WŁ" : "👑 Auto-OK koronką: WYŁ")
-                        .font(.system(size: 10, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(.green)
-
-                Button(action: { viewModel.toggleTTS() }) {
-                    Text(viewModel.aiConfig.ttsEnabled ? "🔊 Głos: WŁĄCZONY" : "🔇 Głos: WYŁĄCZONY")
-                        .font(.system(size: 11))
-                        .frame(maxWidth: .infinity)
-                }
-
-                // Manual one-time pull from iPhone (before turning off Bluetooth)
-                Button(action: {
-                    wifiTestNote = "Pobieram z iPhone..."
-                    viewModel.pullConfigFromPhone { ok in
-                        wifiTestNote = ok ? "✅ Zsynchronizowano!" : "Brak połączenia z iPhone"
+                Group {
+                    // Toggle screen orientation (landscape 90 / -90 / portrait)
+                    Button(action: { viewModel.cycleOrientationMode() }) {
+                        Text("🔄 Ekran: \(viewModel.aiConfig.orientationMode.labelPL)")
+                            .font(.system(size: 11, weight: .bold))
+                            .frame(maxWidth: .infinity)
                     }
-                }) {
-                    Text("🔄 Pobierz klucze z iPhone")
-                        .font(.system(size: 10))
-                        .frame(maxWidth: .infinity)
-                }
+                    .tint(.purple)
 
-                Text("Bez telefonu: po pobraniu kluczy podłącz Wi-Fi 2.4 GHz w Ustawieniach zegarka i wyłącz Bluetooth.")
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary)
+                    Button(action: { viewModel.toggleCrownAutoConfirm() }) {
+                        Text(viewModel.aiConfig.crownAutoConfirm ? "👑 Auto-OK koronką: WŁ" : "👑 Auto-OK koronką: WYŁ")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(.green)
+
+                    Button(action: { viewModel.toggleTTS() }) {
+                        Text(viewModel.aiConfig.ttsEnabled ? "🔊 Głos: WŁĄCZONY" : "🔇 Głos: WYŁĄCZONY")
+                            .font(.system(size: 11))
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    // Manual one-time pull from iPhone (before turning off Bluetooth)
+                    Button(action: {
+                        wifiTestNote = "Pobieram z iPhone..."
+                        viewModel.pullConfigFromPhone { ok in
+                            wifiTestNote = ok ? "✅ Zsynchronizowano!" : "Brak połączenia z iPhone"
+                        }
+                    }) {
+                        Text("🔄 Pobierz klucze z iPhone")
+                            .font(.system(size: 10))
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    Text("Bez telefonu: po pobraniu kluczy podłącz Wi-Fi 2.4 GHz w Ustawieniach zegarka i wyłącz Bluetooth.")
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                }
             }
             .padding(.horizontal, 4)
         }
