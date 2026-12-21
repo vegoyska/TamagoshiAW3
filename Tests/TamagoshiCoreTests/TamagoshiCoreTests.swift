@@ -87,7 +87,10 @@ final class TamagoshiCoreTests: XCTestCase {
         let revive = TamagoshiEngine.perform(.revive, state: &state, now: tLater, calendar: warsawCalendar())
         XCTAssertTrue(revive.didApply)
         XCTAssertFalse(state.isHibernating)
-        XCTAssertEqual(state.hunger, 50)
+        XCTAssertEqual(state.hunger, 60)
+        XCTAssertEqual(state.energy, 60)
+        XCTAssertEqual(state.happiness, 60)
+        XCTAssertEqual(state.hygiene, 80)
     }
 
     func testGeminiRequestUsesHeaderNotQueryKeyAndParsesMoodTag() throws {
