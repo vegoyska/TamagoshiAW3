@@ -1002,6 +1002,9 @@ public final class WatchGameViewModel: ObservableObject {
     }
 
     public func triggerCarouselAction(_ action: WatchCarouselAction) {
+        if isFeedingMode && action != .pet && action != .feed {
+            cancelSpoonFeeding()
+        }
         idleTicksSinceInteraction = 0
         if action == .settings {
             playHaptic("click")
@@ -1089,11 +1092,10 @@ public final class WatchGameViewModel: ObservableObject {
     /// Unified multi-tap dispatcher:
     /// - 4+ taps -> Wakes pet if needed & starts Hands-Free AI Voice Assistant immediately!
     /// - 3 taps  -> Toggles Sleep <-> Wake (completely isolated from normal 1-2x taps!)
-    /// - 1-2 taps -> Confirms selected menu option (if != .pet), feeds spoon, or touches pet body zone!
+    /// - 1-2 taps -> Feeds spoon or touches pet body zone.
     public func handleResolvedTapBurst(
         tapCount: Int,
         zone: PetTouchZone?,
-        selectedMenuAction: WatchCarouselAction,
         onResetMenuToPet: () -> Void
     ) {
         switch MultiTapResolver.resolve(tapCount: tapCount) {
@@ -1128,12 +1130,6 @@ public final class WatchGameViewModel: ObservableObject {
             if voicePhase == .listening {
                 playHaptic("click")
                 voiceRecorder.stopNow()
-                return
-            }
-            if selectedMenuAction != .pet {
-                let actionToRun = selectedMenuAction
-                onResetMenuToPet()
-                triggerCarouselAction(actionToRun)
                 return
             }
             if let z = zone {
@@ -1640,11 +1636,6 @@ public final class WatchGameViewModel: ObservableObject {
         playHaptic("click")
     }
 
-    public func toggleCrownAutoConfirm() {
-        aiConfig.crownAutoConfirm.toggle()
-        PetPersistence.saveConfig(aiConfig)
-        playHaptic("click")
-    }
 
     /// Tells one of 8 rotating Polish fairytale mini-stories & riddles right on the pet screen!
     public func tellFairytaleStory() {

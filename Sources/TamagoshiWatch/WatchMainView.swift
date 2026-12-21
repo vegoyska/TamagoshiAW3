@@ -35,7 +35,7 @@ private enum WatchStatusBarHider {
 /// Zero-text, 3D spatial landscape Tamagotchi designed for a 6-year-old!
 /// - 3D volumetric character standing on a glowing 3D perspective floor stage with CoreMotion parallax!
 /// - Silky-smooth 60-FPS spring scratching, tickling, finger-rubbing, and nose-sneezing!
-/// - Intuitive raised 3D carousel dock: medium Crown sensitivity, circular Auto-OK ring (no cursor yanking!), or 1-tap direct touch!
+/// - Rotate the Crown to select an action, then tap its icon to confirm.
 struct WatchMainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var viewModel: WatchGameViewModel
@@ -150,9 +150,6 @@ struct WatchMainView: View {
             } else {
                 viewModel.gazeDirection = 0
             }
-            if viewModel.isFeedingMode && newAction != .pet && newAction != .feed {
-                viewModel.cancelSpoonFeeding()
-            }
         }
         .onReceive(animTimer) { _ in
             viewModel.tickAnimationAndTime()
@@ -256,7 +253,6 @@ struct WatchMainView: View {
             viewModel.handleResolvedTapBurst(
                 tapCount: count,
                 zone: z,
-                selectedMenuAction: selectedAction,
                 onResetMenuToPet: { selectDockAction(.pet) }
             )
             return
@@ -281,7 +277,6 @@ struct WatchMainView: View {
             viewModel.handleResolvedTapBurst(
                 tapCount: finalCount,
                 zone: finalZone,
-                selectedMenuAction: selectedAction,
                 onResetMenuToPet: { selectDockAction(.pet) }
             )
         }
@@ -516,10 +511,6 @@ struct WatchMainView: View {
         .padding(.bottom, 7)
     }
 
-    /// Upgraded Cover-Flow 3D Carousel Dock:
-    /// - Active icon pops up LARGE (21 pt inside a 27 pt glowing glass orb + circular Auto-OK countdown ring!)
-    /// - 1-tap on ANY icon selects & triggers it immediately!
-    /// - Swiping left/right across the dock ALSO steps options smoothly!
     @ViewBuilder
     private func bottomIconBar(width: CGFloat) -> some View {
         HStack(spacing: 3) {
@@ -551,6 +542,10 @@ struct WatchMainView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     cancelPendingTaps()
+                    guard item == selectedAction else {
+                        selectDockAction(item)
+                        return
+                    }
                     selectDockAction(.pet)
                     viewModel.triggerCarouselAction(item)
                 }

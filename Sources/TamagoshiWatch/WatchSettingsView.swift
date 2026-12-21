@@ -95,12 +95,7 @@ struct WatchSettingsView: View {
                     }
                     .tint(.purple)
 
-                    Button(action: { viewModel.toggleCrownAutoConfirm() }) {
-                        Text(viewModel.aiConfig.crownAutoConfirm ? "👑 Auto-OK koronką: WŁ" : "👑 Auto-OK koronką: WYŁ")
-                            .font(.system(size: 10, weight: .bold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .tint(.green)
+                    Text("Obróć koronkę, aby wybrać. Stuknij zaznaczoną ikonę, aby zatwierdzić.")
 
                     Button(action: { viewModel.toggleTTS() }) {
                         Text(viewModel.aiConfig.ttsEnabled ? "🔊 Głos: WŁĄCZONY" : "🔇 Głos: WYŁĄCZONY")

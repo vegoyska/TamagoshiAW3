@@ -245,7 +245,7 @@ struct HostContentView: View {
                         }
                     }
 
-                    Toggle("Zatwierdzanie akcji samą koronką (Auto-OK 1,2 s)", isOn: $config.crownAutoConfirm)
+                    Text("Na zegarku obróć koronkę, aby wybrać akcję, i stuknij zaznaczoną ikonę.")
 
                     Toggle("Głos zwierzaka (TTS pl-PL)", isOn: $config.ttsEnabled)
                 }
