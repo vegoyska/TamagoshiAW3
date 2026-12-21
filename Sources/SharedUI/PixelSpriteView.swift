@@ -154,6 +154,13 @@ public enum KawaiiArtworkRenderer {
     private static let colIconBook      = rgba(84, 224, 186, 1.0)
     private static let colIconBookPage  = rgba(255, 248, 232, 1.0)
     private static let colIconGear      = rgba(158, 194, 214, 1.0)
+    // Trace-E (Spider-Man spider-bot) 3D glossy palette
+    private static let colTraceRed      = rgba(224, 24, 36, 1.0)
+    private static let colTraceDarkRed  = rgba(148, 12, 22, 1.0)
+    private static let colTraceNavy     = rgba(30, 50, 142, 1.0)
+    private static let colTraceJet      = rgba(20, 22, 28, 1.0)
+    private static let colTraceLens     = rgba(246, 250, 255, 1.0)
+    private static let colTraceCyanGlow = rgba(130, 228, 255, 0.92)
 
     private static func makeCanvas(pxSize: Int) -> CGContext? {
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -432,6 +439,26 @@ public enum KawaiiArtworkRenderer {
 
         if stage == .egg && !isSleep {
             drawEgg(ctx, happy: isHappy || isHug, frame: f)
+        } else if species == .tracee {
+            if isSleep {
+                drawSleepingTraceE(ctx, frame: f)
+            } else {
+                drawTraceE(
+                    ctx,
+                    stage: stage,
+                    isHappy: isHappy,
+                    isHug: isHug,
+                    isKnock: isKnock,
+                    isEat: isEat,
+                    isBlink: isBlink,
+                    isSneeze: isSneeze,
+                    isDizzy: isDizzy,
+                    tiltDeg: isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0)),
+                    gazeShiftX: gazeShiftX,
+                    isTalkingOpen: isTalkingOpen,
+                    frame: f
+                )
+            }
         } else if species == .kitty {
             if isSleep {
                 drawSleepingKitty(ctx, frame: f)
@@ -992,6 +1019,181 @@ public enum KawaiiArtworkRenderer {
         drawEllipse(ctx, cx: 70.0, cy: 60.0, rx: 4.6, ry: 2.5, fill: colBlush)
         drawEllipse(ctx, cx: 50.0, cy: 57.5, rx: 1.8, ry: 1.2, fill: colNosePink)
         drawWMouth(ctx, cx: 50.0, cy: 59.6, openHappy: false)
+        ctx.restoreGState()
+    }
+
+    // MARK: - 3D Volumetric Trace-E (Spider-Man Spider-Bot) Renderer
+
+    /// Draws one of Trace-E's 8 sculpted 3D red leg-armor pods with navy-blue strut, black upper joint oval, and navy boot tip!
+    private static func drawTraceELegPod(
+        _ ctx: CGContext,
+        anchorX: CGFloat,
+        anchorY: CGFloat,
+        cx: CGFloat,
+        cy: CGFloat,
+        rx: CGFloat,
+        ry: CGFloat,
+        angleDeg: CGFloat
+    ) {
+        // 1. Navy-blue articulated inner mechanical strut
+        ctx.setStrokeColor(colTraceNavy)
+        ctx.setLineWidth(4.2)
+        ctx.move(to: CGPoint(x: anchorX, y: anchorY))
+        ctx.addLine(to: CGPoint(x: (anchorX + cx) * 0.5, y: anchorY - 3.5))
+        ctx.addLine(to: CGPoint(x: cx, y: cy - ry * 0.25))
+        ctx.strokePath()
+
+        // 2. Glossy 3D red leg pod + clipped Spider-Man navy-blue lower boot tip!
+        ctx.saveGState()
+        ctx.translateBy(x: cx, y: cy)
+        ctx.rotate(by: angleDeg * CGFloat.pi / 180.0)
+
+        let podRect = CGRect(x: -rx, y: -ry, width: rx * 2.0, height: ry * 2.0)
+        fill3DEllipseGradient(ctx, rect: podRect, baseColor: colTraceRed)
+
+        // Clip to pod ellipse and fill lower 34% with Spider-Man navy-blue boot tip
+        ctx.saveGState()
+        ctx.addEllipse(in: podRect)
+        ctx.clip()
+        ctx.setFillColor(colTraceNavy)
+        ctx.fill(CGRect(x: -rx - 2.0, y: ry * 0.30, width: rx * 2.0 + 4.0, height: ry * 0.80))
+        ctx.restoreGState()
+
+        // Subtle dark outline
+        ctx.setStrokeColor(colTraceJet)
+        ctx.setLineWidth(1.4)
+        ctx.strokeEllipse(in: podRect)
+
+        // Distinctive black oval sensor/joint cap near the top of the red pod + specular glint
+        drawEllipse(ctx, cx: 0, cy: -ry * 0.42, rx: rx * 0.42, ry: ry * 0.22, fill: colTraceJet)
+        drawEllipse(ctx, cx: -rx * 0.28, cy: -ry * 0.12, rx: rx * 0.16, ry: ry * 0.22, fill: rgba(255, 255, 255, 0.42))
+
+        ctx.restoreGState()
+    }
+
+    private static func drawTraceE(
+        _ ctx: CGContext,
+        stage: PetStage,
+        isHappy: Bool,
+        isHug: Bool,
+        isKnock: Bool,
+        isEat: Bool,
+        isBlink: Bool,
+        isSneeze: Bool,
+        isDizzy: Bool,
+        tiltDeg: CGFloat,
+        gazeShiftX: CGFloat,
+        isTalkingOpen: Bool,
+        frame: Int
+    ) {
+        let stepBob: CGFloat = isSneeze ? (frame == 0 ? -2.2 : 2.8) : ((frame == 1) ? 1.4 : 0.0)
+        let legStep: CGFloat = (frame == 1) ? 2.2 : -1.5
+        ctx.saveGState()
+        if tiltDeg != 0.0 {
+            ctx.translateBy(x: 50, y: 56)
+            ctx.rotate(by: tiltDeg * CGFloat.pi / 180.0)
+            ctx.translateBy(x: -50, y: -56)
+        }
+        ctx.translateBy(x: 0, y: stepBob)
+
+        // 1. Back 4 Spider-Bot Legs (2 far-left, 2 far-right fanning outward like the toy!)
+        drawTraceELegPod(ctx, anchorX: 28, anchorY: 56, cx: 11.5, cy: 61.0 - legStep * 0.5, rx: 5.2, ry: 13.5, angleDeg: 24)
+        drawTraceELegPod(ctx, anchorX: 30, anchorY: 54, cx: 18.5, cy: 52.0 + legStep * 0.4, rx: 5.4, ry: 13.0, angleDeg: 14)
+        drawTraceELegPod(ctx, anchorX: 72, anchorY: 56, cx: 88.5, cy: 61.0 + legStep * 0.5, rx: 5.2, ry: 13.5, angleDeg: -24)
+        drawTraceELegPod(ctx, anchorX: 70, anchorY: 54, cx: 81.5, cy: 52.0 - legStep * 0.4, rx: 5.4, ry: 13.0, angleDeg: -14)
+
+        // 2. Cylindrical red lower chassis / undercarriage beneath the dome
+        drawEllipse(ctx, cx: 50.0, cy: 66.5, rx: 20.5, ry: 9.5, fill: colTraceDarkRed, stroke: colTraceJet, lineWidth: 2.0)
+
+        // 3. Glossy 3D Crimson Spider-Bot Head Dome!
+        drawEllipse(ctx, cx: 50.0, cy: 48.5, rx: 25.0, ry: 18.8, fill: colTraceRed, stroke: colTraceJet, lineWidth: 2.2)
+
+        // Top crown speaker/vent grille slots (exact Trace-E dome detail!)
+        ctx.setStrokeColor(colTraceDarkRed)
+        ctx.setLineWidth(1.6)
+        for vy in [CGFloat(33.2), CGFloat(35.4), CGFloat(37.6)] {
+            let halfW: CGFloat = (vy == 35.4) ? 8.5 : 6.5
+            ctx.move(to: CGPoint(x: 50.0 - halfW, y: vy))
+            ctx.addLine(to: CGPoint(x: 50.0 + halfW, y: vy))
+        }
+        ctx.strokePath()
+
+        // Glossy 3D white specular highlight on upper-left red dome
+        drawRotatedEllipse(ctx, cx: 38.0, cy: 36.5, rx: 6.5, ry: 2.6, angleDeg: -18, fill: rgba(255, 255, 255, 0.48))
+
+        // 4. Iconic Huge Spider-Man Lenses (black mask rim + glowing white 3D lenses!)
+        let gx = gazeShiftX * 0.75
+        if isDizzy {
+            drawDizzyEyes(ctx, leftX: 37.5, rightX: 62.5, cy: 50.5, frame: frame)
+        } else if isSneeze {
+            drawSneezeEyes(ctx, leftX: 37.5, rightX: 62.5, cy: 50.5)
+        } else if isHappy || isHug || isEat {
+            // Joyful upward-curving Spider-Man '^ ^' crescent lenses!
+            for (ex, ang) in [(CGFloat(37.0), CGFloat(-12.0)), (CGFloat(63.0), CGFloat(12.0))] {
+                drawRotatedEllipse(ctx, cx: ex, cy: 50.5, rx: 8.6, ry: 6.2, angleDeg: ang, fill: colTraceJet)
+                drawRotatedEllipse(ctx, cx: ex, cy: 50.0, rx: 6.0, ry: 3.6, angleDeg: ang, fill: colTraceLens)
+                drawRotatedEllipse(ctx, cx: ex, cy: 53.5, rx: 6.8, ry: 3.6, angleDeg: ang, fill: colTraceRed)
+            }
+        } else if isBlink {
+            drawRotatedEllipse(ctx, cx: 37.0, cy: 51.0, rx: 8.2, ry: 2.6, angleDeg: -10, fill: colTraceJet)
+            drawRotatedEllipse(ctx, cx: 63.0, cy: 51.0, rx: 8.2, ry: 2.6, angleDeg: 10, fill: colTraceJet)
+        } else {
+            // Full iconic tilted Spider-Man lenses (matching photo!)
+            drawRotatedEllipse(ctx, cx: 36.8 + gx, cy: 50.5, rx: 8.8, ry: 10.6, angleDeg: -16, fill: colTraceJet)
+            drawRotatedEllipse(ctx, cx: 37.0 + gx, cy: 50.6, rx: 6.2, ry: 7.9, angleDeg: -16, fill: colTraceLens)
+            drawEllipse(ctx, cx: 35.0 + gx, cy: 46.8, rx: 2.0, ry: 2.4, fill: colWhite)
+
+            drawRotatedEllipse(ctx, cx: 63.2 + gx, cy: 50.5, rx: 8.8, ry: 10.6, angleDeg: 16, fill: colTraceJet)
+            drawRotatedEllipse(ctx, cx: 63.0 + gx, cy: 50.6, rx: 6.2, ry: 7.9, angleDeg: 16, fill: colTraceLens)
+            drawEllipse(ctx, cx: 61.2 + gx, cy: 46.8, rx: 2.0, ry: 2.4, fill: colWhite)
+        }
+
+        // Cute glowing cyan-white LED spider-bot voice/eat indicator when speaking or eating!
+        if isTalkingOpen || isEat || isSneeze {
+            drawEllipse(ctx, cx: 50.0, cy: 61.5, rx: 4.5, ry: 2.6, fill: colTraceCyanGlow, stroke: colTraceJet, lineWidth: 1.2)
+        }
+
+        // 5. Front 4 Foreground Spider-Bot Legs (wave excitedly on hug/happy/knock!)
+        let frontLift: CGFloat = (isHug || isHappy) ? -7.0 : (isKnock ? (frame == 0 ? -5.0 : 2.0) : 0.0)
+        let frontTilt: CGFloat = (isHug || isHappy) ? 28.0 : 14.0
+        drawTraceELegPod(ctx, anchorX: 33, anchorY: 62, cx: 22.5, cy: 70.5 + legStep * 0.6, rx: 5.8, ry: 14.8, angleDeg: 16)
+        drawTraceELegPod(ctx, anchorX: 40, anchorY: 64, cx: 34.5, cy: 73.5 + frontLift - legStep * 0.5, rx: 6.0, ry: 15.2, angleDeg: frontTilt)
+        drawTraceELegPod(ctx, anchorX: 67, anchorY: 62, cx: 77.5, cy: 70.5 - legStep * 0.6, rx: 5.8, ry: 14.8, angleDeg: -16)
+        drawTraceELegPod(ctx, anchorX: 60, anchorY: 64, cx: 65.5, cy: 73.5 + frontLift + legStep * 0.5, rx: 6.0, ry: 15.2, angleDeg: -frontTilt)
+
+        // 6. Active hug heart or Master golden crown
+        if isHug {
+            drawHeart(ctx, cx: 50.0, cy: 17.0 - (frame == 1 ? 2.0 : 0.0), radius: 8.2, fill: colHeartPink, stroke: colTraceJet, lineWidth: 1.8)
+        }
+        if stage == .master {
+            drawPoly(
+                ctx,
+                points: [(42, 30), (44, 20), (47, 25), (50, 18), (53, 25), (56, 20), (58, 30)],
+                fill: colGold,
+                stroke: colTraceJet,
+                lineWidth: 1.6
+            )
+        }
+
+        ctx.restoreGState()
+    }
+
+    private static func drawSleepingTraceE(_ ctx: CGContext, frame: Int) {
+        let breath: CGFloat = (frame == 1) ? 1.4 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: breath)
+        // Tucked cozy resting spider-bot legs folded low beside dome
+        drawTraceELegPod(ctx, anchorX: 30, anchorY: 65, cx: 16.0, cy: 70.0, rx: 5.2, ry: 11.0, angleDeg: 42)
+        drawTraceELegPod(ctx, anchorX: 70, anchorY: 65, cx: 84.0, cy: 70.0, rx: 5.2, ry: 11.0, angleDeg: -42)
+        // Lowered sleeping red dome
+        drawEllipse(ctx, cx: 50.0, cy: 61.0, rx: 25.5, ry: 17.5, fill: colTraceRed, stroke: colTraceJet, lineWidth: 2.2)
+        drawRotatedEllipse(ctx, cx: 38.0, cy: 50.0, rx: 6.0, ry: 2.4, angleDeg: -18, fill: rgba(255, 255, 255, 0.40))
+        // Peaceful closed Spider-Man crescent eyes
+        drawArc(ctx, cx: 37.5, cy: 61.5, rx: 6.5, ry: 3.6, startDeg: 15, endDeg: 165, stroke: colTraceJet, lineWidth: 3.0)
+        drawArc(ctx, cx: 62.5, cy: 61.5, rx: 6.5, ry: 3.6, startDeg: 15, endDeg: 165, stroke: colTraceJet, lineWidth: 3.0)
+        // Front folded legs
+        drawTraceELegPod(ctx, anchorX: 38, anchorY: 70, cx: 29.0, cy: 76.5, rx: 5.5, ry: 11.5, angleDeg: 32)
+        drawTraceELegPod(ctx, anchorX: 62, anchorY: 70, cx: 71.0, cy: 76.5, rx: 5.5, ry: 11.5, angleDeg: -32)
         ctx.restoreGState()
     }
 

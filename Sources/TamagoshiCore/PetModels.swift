@@ -4,6 +4,7 @@ public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
     case bunny
     case turtle
     case kitty
+    case tracee
 
     public var id: String { return rawValue }
 
@@ -12,6 +13,7 @@ public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
         case .bunny: return "Króliczek"
         case .turtle: return "Żółwik"
         case .kitty: return "Kicia Kocia"
+        case .tracee: return "Trace-E"
         }
     }
 
@@ -20,6 +22,7 @@ public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
         case .bunny: return "Puszek"
         case .turtle: return "Tuptuś"
         case .kitty: return "Kicia"
+        case .tracee: return "Trace-E"
         }
     }
 
@@ -28,6 +31,7 @@ public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
         case .bunny: return "🐰"
         case .turtle: return "🐢"
         case .kitty: return "🐱"
+        case .tracee: return "🕷️"
         }
     }
 }

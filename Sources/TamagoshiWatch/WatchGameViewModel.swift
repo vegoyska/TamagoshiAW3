@@ -379,7 +379,8 @@ public final class WatchGameViewModel: ObservableObject {
     private let motionManager = WatchMotionSensorManager()
     private let blowDetector = WatchBlowDetector()
     private var motionClassifier = WatchMotionClassifier()
-    private var wiggleTimer: Timer?
+    private var wiggleGeneration: Int = 0
+    private var isWigglingActive: Bool = false
     private var postMealPoopWork: DispatchWorkItem?
     private var lastRubSoundAt: Date = .distantPast
     private var nextStoryIndex: Int = 0
@@ -435,9 +436,9 @@ public final class WatchGameViewModel: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 self.isTalkingMouthOpen = isOpen
-                if isOpen && self.wiggleTimer == nil && !self.petState.isSleeping {
+                if isOpen && !self.isWigglingActive && !self.petState.isSleeping {
                     self.petBounceY = -2.2
-                } else if !isOpen && self.wiggleTimer == nil {
+                } else if !isOpen && !self.isWigglingActive {
                     self.petBounceY = 0.0
                 }
             }
@@ -576,6 +577,7 @@ public final class WatchGameViewModel: ObservableObject {
         case .kitty:  return forHug ? .kittyPurr : .kittyMeow
         case .bunny:  return .bunnyChirp
         case .turtle: return .turtleBoop
+        case .tracee: return .traceeChirp
         }
     }
 
@@ -679,7 +681,7 @@ public final class WatchGameViewModel: ObservableObject {
         breathPhase.toggle()
 
         // Smooth living plush breathing when not in a rapid wiggle
-        if wiggleTimer == nil && !isFeedingMode {
+        if !isWigglingActive && !isFeedingMode {
             petSquashX = breathPhase ? 1.025 : 0.985
             petSquashY = breathPhase ? 0.980 : 1.025
         }
@@ -865,10 +867,10 @@ public final class WatchGameViewModel: ObservableObject {
         startSmoothReactionWiggle(for: anim)
     }
 
-    /// Drives silky-smooth 60-FPS SwiftUI spring oscillations (8.5 Hz) during scratching, tickling, sneezing & hugging!
+    /// Drives silky-smooth 60-FPS SwiftUI spring oscillations (9 Hz) during scratching, tickling, sneezing & hugging!
     private func startSmoothReactionWiggle(for anim: PetVisualAnimation) {
-        wiggleTimer?.invalidate()
-        wiggleTimer = nil
+        wiggleGeneration += 1
+        let gen = wiggleGeneration
 
         let totalSteps: Int
         let baseAngle: Double
@@ -887,52 +889,52 @@ public final class WatchGameViewModel: ObservableObject {
             baseAngle = 0.0
             swingAngle = 7.5
         case .sneezing:
-            // Smooth wind-up lean back -> crisp forward ACHOO pop!
+            isWigglingActive = true
             petTiltAngle = -6.0
             petSquashX = 0.93
             petSquashY = 1.09
             petBounceY = -5.0
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.wiggleGeneration == gen else { return }
                 self.petTiltAngle = 5.0
                 self.petSquashX = 1.10
                 self.petSquashY = 0.90
                 self.petBounceY = 5.0
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-                self?.petTiltAngle = 0.0
-                self?.petSquashX = 1.0
-                self?.petSquashY = 1.0
-                self?.petBounceY = 0.0
+                guard let self = self, self.wiggleGeneration == gen else { return }
+                self.isWigglingActive = false
+                self.petTiltAngle = 0.0
+                self.petSquashX = 1.0
+                self.petSquashY = 1.0
+                self.petBounceY = 0.0
             }
             return
         default:
+            isWigglingActive = false
             petTiltAngle = 0.0
             return
         }
 
-        var step = 0
-        wiggleTimer = Timer.scheduledTimer(withTimeInterval: 0.11, repeats: true) { [weak self] t in
-            Task { @MainActor in
-                guard let self = self else {
-                    t.invalidate()
-                    return
-                }
-                step += 1
+        isWigglingActive = true
+        for step in 1...totalSteps {
+            let delay = Double(step) * 0.11
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self = self, self.wiggleGeneration == gen else { return }
                 if step >= totalSteps || self.animTicksRemaining == 0 {
-                    t.invalidate()
-                    self.wiggleTimer = nil
+                    self.isWigglingActive = false
                     self.petTiltAngle = 0.0
                     self.petSquashX = 1.0
                     self.petSquashY = 1.0
                     self.petBounceY = 0.0
                     return
                 }
-                let dir: Double = (step % 2 == 0) ? 1.0 : -1.0
+                let even = (step % 2 == 0)
+                let dir: Double = even ? 1.0 : -1.0
                 self.petTiltAngle = baseAngle + dir * swingAngle
-                self.petSquashX = (step % 2 == 0) ? 1.05 : 0.96
-                self.petSquashY = (step % 2 == 0) ? 0.96 : 1.05
-                self.petBounceY = (step % 2 == 0) ? -4.5 : 0.5
+                self.petSquashX = even ? 1.05 : 0.96
+                self.petSquashY = even ? 0.96 : 1.05
+                self.petBounceY = even ? -4.5 : 0.5
             }
         }
     }
@@ -1767,9 +1769,10 @@ public final class WatchGameViewModel: ObservableObject {
     public func togglePetSpecies() {
         var updated = aiConfig
         switch updated.petSpecies {
-        case .bunny: updated.petSpecies = .turtle
+        case .bunny:  updated.petSpecies = .turtle
         case .turtle: updated.petSpecies = .kitty
-        case .kitty: updated.petSpecies = .bunny
+        case .kitty:  updated.petSpecies = .tracee
+        case .tracee: updated.petSpecies = .bunny
         }
         aiConfig = updated
         PetPersistence.saveConfig(updated)
@@ -1793,8 +1796,11 @@ public final class WatchGameViewModel: ObservableObject {
         case .kitty:
             helloClip = "voice_hello_kitty"
             greeting = "Cześć! Jestem Kicia Kocia! Pobawisz się ze mną?"
+        case .tracee:
+            helloClip = "voice_hello_tracee"
+            greeting = "Cześć! Jestem Trejsi, mały pajączek robocik Spajdiego!"
         }
-        SpeechHelper.shared.playEffectAndVoiceClip(primaryVoiceEffect(forHug: false), clipName: helloClip, fallbackText: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.40)
+        SpeechHelper.shared.playEffectAndVoiceClip(primaryVoiceEffect(forHug: false), clipName: helloClip, fallbackText: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.44)
     }
 
     public func speakLastReply() {

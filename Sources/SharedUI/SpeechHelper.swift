@@ -19,6 +19,7 @@ public enum KawaiiSoundEffect: String {
     case cardMatch
     case cardMismatch
     case balloonPop
+    case traceeChirp
 }
 
 /// Realistic synthesized animal/cartoon sound effects + natural warm Polish voice (Kicia Kocia style)
@@ -326,6 +327,7 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         case .cardMatch:    samples = synthCardMatch()
         case .cardMismatch: samples = synthCardMismatch()
         case .balloonPop:   samples = synthBalloonPop()
+        case .traceeChirp:  samples = synthTraceeChirp()
         }
 
         let wav = encodeWAV(samples: samples, sampleRate: Int(sampleRate))
@@ -679,6 +681,32 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             let dt = t - 0.035
             let sparkle = (dt > 0) ? (sin(2.0 * Double.pi * 1396.9 * dt) * exp(-dt * 26.0) * 0.24) : 0.0
             out[i] = (y * 2.6 * snapEnv + thump + sparkle) * 0.85
+        }
+        return out
+    }
+
+    /// Adorable friendly sci-fi spider-bot whistle-chirp for Trace-E (Spidey and His Amazing Friends style!).
+    private func synthTraceeChirp() -> [Double] {
+        let duration = 0.42
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        let chirps: [(Double, Double, Double, Double)] = [
+            (0.00, 0.11, 780.0, 1240.0),
+            (0.12, 0.09, 1040.0, 860.0),
+            (0.23, 0.15, 920.0, 1560.0)
+        ]
+        for (start, dur, f0, f1) in chirps {
+            var phase = 0.0
+            for i in 0..<count {
+                let dt = Double(i) / sampleRate - start
+                if dt < 0 || dt > dur { continue }
+                let u = dt / dur
+                let freq = f0 + (f1 - f0) * sin(u * Double.pi * 0.5)
+                phase += 2.0 * Double.pi * freq / sampleRate
+                let env = smoothEnvelope(u: u, attack: 0.12, release: 0.25)
+                let wave = 0.78 * sin(phase) + 0.18 * sin(2.0 * phase)
+                out[i] += wave * env * 0.68
+            }
         }
         return out
     }
