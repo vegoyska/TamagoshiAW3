@@ -14,6 +14,32 @@ public final class WatchSyncManager: NSObject, ObservableObject {
     @Published public var lastSyncNote: String = "Oczekiwanie na połączenie..."
     @Published public var syncedPetState: PetState?
 
+    @Published public private(set) var watchGeminiModel = UserDefaults.standard.dictionary(forKey: "lastWatchGeminiReply")?["model"] as? String
+
+    public func recordWatchGeminiReply(_ model: String?) {
+        guard let model = model else { return }
+        let record: [String: Any] = ["model": model, "time": Date().timeIntervalSince1970]
+        UserDefaults.standard.set(record, forKey: "lastWatchGeminiReply")
+        #if os(watchOS)
+        publishWatchGeminiReply()
+        #endif
+    }
+
+    #if os(watchOS)
+    private func publishWatchGeminiReply() {
+        guard WCSession.isSupported(),
+              WCSession.default.activationState == .activated,
+              let record = UserDefaults.standard.dictionary(forKey: "lastWatchGeminiReply") else { return }
+        let session = WCSession.default
+        var context = session.applicationContext
+        context["watchGeminiReply"] = record
+        try? session.updateApplicationContext(context)
+        if session.isReachable {
+            session.sendMessage(["watchGeminiReply": record], replyHandler: nil, errorHandler: nil)
+        }
+    }
+    #endif
+
     public var onConfigReceived: ((AIConfig) -> Void)? {
         didSet {
             // Immediately deliver any pending received config to avoid startup race conditions on watchOS 8
@@ -153,7 +179,8 @@ public final class WatchSyncManager: NSObject, ObservableObject {
         #if canImport(WatchConnectivity)
         guard WCSession.isSupported() else { return }
         guard let data = try? JSONEncoder().encode(state) else { return }
-        let payload: [String: Any] = ["petStateData": data]
+        var payload: [String: Any] = ["petStateData": data]
+        payload["watchGeminiReply"] = UserDefaults.standard.dictionary(forKey: "lastWatchGeminiReply")
         let session = WCSession.default
         _ = try? session.updateApplicationContext(payload)
         if session.isReachable {
@@ -204,7 +231,8 @@ public final class WatchSyncManager: NSObject, ObservableObject {
                         replyText: text,
                         moodDelta: mood,
                         isFromAI: isAI,
-                        status: status
+                        status: status,
+                        geminiModel: reply["geminiModel"] as? String
                     ))
                 }
             }, errorHandler: { _ in
@@ -217,6 +245,17 @@ public final class WatchSyncManager: NSObject, ObservableObject {
     }
 
     private func handleIncomingPayload(_ payload: [String: Any]) {
+        #if os(iOS)
+        if let record = payload["watchGeminiReply"] as? [String: Any],
+           let model = record["model"] as? String, let time = record["time"] as? Double {
+            DispatchQueue.main.async {
+                let previous = UserDefaults.standard.dictionary(forKey: "lastWatchGeminiReply")
+                guard time > (previous?["time"] as? Double ?? 0) else { return }
+                UserDefaults.standard.set(record, forKey: "lastWatchGeminiReply")
+                self.watchGeminiModel = model
+            }
+        }
+        #endif
         if let configData = payload["aiConfigData"] as? Data,
            let config = try? JSONDecoder().decode(AIConfig.self, from: configData) {
             PetPersistence.saveConfig(config)
@@ -248,6 +287,9 @@ extension WatchSyncManager: WCSessionDelegate {
     ) {
         DispatchQueue.main.async {
             self.isReachable = session.isReachable
+            #if os(watchOS)
+            if activationState == .activated { self.publishWatchGeminiReply() }
+            #endif
             if let error = error {
                 self.lastSyncNote = "Błąd WCSession: \(error.localizedDescription)"
             } else {
@@ -321,12 +363,14 @@ extension WatchSyncManager: WCSessionDelegate {
                     case .unconfigured: label = "brak klucza"
                     case .loading: label = "loading"
                     }
-                    replyHandler([
+                    var reply: [String: Any] = [
                         "replyText": result.replyText,
                         "moodDelta": result.moodDelta,
                         "isFromAI": result.isFromAI,
                         "statusLabel": label
-                    ])
+                    ]
+                    reply["geminiModel"] = result.geminiModel
+                    replyHandler(reply)
                 }
                 return
             }

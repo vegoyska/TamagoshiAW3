@@ -40,6 +40,8 @@ public struct ParsedAIReply: Equatable {
     public let text: String
     public let moodDelta: Int
 
+    public var modelVersion: String? = nil
+
     public init(text: String, moodDelta: Int) {
         self.text = text
         self.moodDelta = moodDelta
@@ -52,7 +54,10 @@ public struct AIExchangeResult: Equatable {
     public let isFromAI: Bool
     public let status: AIServiceStatus
 
-    public init(replyText: String, moodDelta: Int, isFromAI: Bool, status: AIServiceStatus) {
+    public let geminiModel: String?
+
+    public init(replyText: String, moodDelta: Int, isFromAI: Bool, status: AIServiceStatus, geminiModel: String? = nil) {
+        self.geminiModel = geminiModel
         self.replyText = replyText
         self.moodDelta = moodDelta
         self.isFromAI = isFromAI
@@ -382,7 +387,12 @@ public enum TamagoshiAIClient {
             throw AIClientError.emptyResponse
         }
 
-        return extractMoodTag(from: extracted)
+        var reply = extractMoodTag(from: extracted)
+        if provider == .gemini, let version = root["modelVersion"] as? String {
+            let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
+            reply.modelVersion = trimmed.isEmpty ? nil : trimmed
+        }
+        return reply
     }
 
     public static func extractMoodTag(from rawText: String) -> ParsedAIReply {
@@ -519,7 +529,8 @@ public enum TamagoshiAIClient {
                     replyText: parsed.text,
                     moodDelta: parsed.moodDelta,
                     isFromAI: true,
-                    status: .okOnline(providerLabel: label)
+                    status: .okOnline(providerLabel: label),
+                    geminiModel: effectiveProvider == .gemini ? (parsed.modelVersion ?? candidateModel) : nil
                 )
             } catch let err as AIClientError {
                 lastError = err
@@ -658,7 +669,8 @@ public enum TamagoshiAIClient {
                     replyText: parsed.text,
                     moodDelta: parsed.moodDelta,
                     isFromAI: true,
-                    status: .okOnline(providerLabel: "Gemini")
+                    status: .okOnline(providerLabel: "Gemini"),
+                    geminiModel: parsed.modelVersion ?? modelName
                 )
             } catch let err as AIClientError {
                 lastError = err

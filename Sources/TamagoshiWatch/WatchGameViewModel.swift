@@ -1540,6 +1540,7 @@ public final class WatchGameViewModel: ObservableObject {
 
             self.isSendingAI = false
             self.aiStatus = finalResult.status
+            self.syncManager.recordWatchGeminiReply(finalResult.geminiModel)
             self.speechBubble = finalResult.replyText
 
             if finalResult.moodDelta != 0 {
@@ -1736,6 +1737,7 @@ public final class WatchGameViewModel: ObservableObject {
             )
             self.voicePhase = .idle
             self.aiStatus = result.status
+            self.syncManager.recordWatchGeminiReply(result.geminiModel)
             if result.moodDelta != 0 {
                 var moodState = self.petState
                 TamagoshiEngine.applyMoodDelta(result.moodDelta, state: &moodState)

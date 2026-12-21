@@ -15,6 +15,7 @@ struct HostContentView: View {
     @State private var showGeminiKey: Bool = false
     @State private var showGrokKey: Bool = false
     @State private var showCustomKey: Bool = false
+    @AppStorage("lastPhoneGeminiModel") private var phoneGeminiModel = ""
     @State private var testStatus: String = "Gotowy do testu"
     @State private var saveBanner: String = ""
     @State private var isTesting: Bool = false
@@ -262,6 +263,11 @@ struct HostContentView: View {
                     .foregroundColor(.orange)
                 }
 
+                Section(header: Text("Ostatnia odpowiedź Gemini")) {
+                    Text("iPhone · \(phoneGeminiModel.isEmpty ? "Brak odpowiedzi" : phoneGeminiModel)")
+                    Text("Apple Watch · \(syncManager.watchGeminiModel ?? "Brak danych z zegarka")")
+                }
+
                 Section(header: Text("5. Test i Wysłanie na Zegarek")) {
                     Button(action: runConnectionTest) {
                         HStack {
@@ -357,6 +363,7 @@ struct HostContentView: View {
                 userMessage: "Przywitaj się krótko ze swoim właścicielem!"
             )
             await MainActor.run {
+                if let model = result.geminiModel { phoneGeminiModel = model }
                 isTesting = false
                 testStatus = "[\(result.status.badgeText)] \(result.replyText)"
             }

@@ -358,7 +358,7 @@ private final class GeminiModelStub: URLProtocol {
             body = #"{"models":[{"name":"models/gemini-flash-9","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-flash-8","supportedGenerationMethods":["generateContent"]}]}"#
         case "/v1beta/models/gemini-flash-8:generateContent":
             status = 200
-            body = #"{"candidates":[{"content":{"parts":[{"text":"Tak!"}]}}]}"#
+            body = #"{"modelVersion":"gemini-revision-42","candidates":[{"content":{"parts":[{"text":"Tak!"}]}}]}"#
         default:
             status = 404
             body = "{}"
@@ -383,5 +383,7 @@ final class GeminiRecoveryTests: XCTestCase {
         let voice = await TamagoshiAIClient.sendAudioChat(config: config, petState: PetState(), audioData: Data([1]), session: session)
         XCTAssertTrue(text.isFromAI)
         XCTAssertTrue(voice.isFromAI)
+        XCTAssertEqual(text.geminiModel, "gemini-revision-42")
+        XCTAssertEqual(voice.geminiModel, "gemini-revision-42")
     }
 }
