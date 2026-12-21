@@ -79,6 +79,7 @@ public struct PixelSpriteView: View {
 public enum KawaiiIconKind: String, Hashable {
     case heart
     case apple
+    case die
     case star
     case book
     case mic
@@ -1165,6 +1166,15 @@ public enum KawaiiArtworkRenderer {
             drawEllipse(ctx, cx: 59, cy: 60, rx: 24, ry: 26, fill: colIconApple)
             drawEllipse(ctx, cx: 36, cy: 50, rx: 7, ry: 10, fill: colIconAppleHi)
             drawRotatedEllipse(ctx, cx: 60, cy: 25, rx: 14, ry: 7.0, angleDeg: -30, fill: colIconLeaf)
+
+        case .die:
+            ctx.setFillColor(colWhite)
+            ctx.fill(CGRect(x: 12, y: 12, width: 76, height: 76))
+            ctx.setFillColor(colTraceJet)
+            for pip in [CGPoint(x: 32, y: 32), CGPoint(x: 68, y: 32), CGPoint(x: 50, y: 50),
+                        CGPoint(x: 32, y: 68), CGPoint(x: 68, y: 68)] {
+                ctx.fill(CGRect(x: pip.x - 6, y: pip.y - 6, width: 12, height: 12))
+            }
 
         case .star:
             // Bright sunny golden star

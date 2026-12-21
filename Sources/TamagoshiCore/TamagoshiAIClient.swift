@@ -658,7 +658,7 @@ public enum TamagoshiAIClient {
             )
         }
 
-        var candidates = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.0-flash"]
+        var candidates = [normalizeGeminiModelSlug(config.geminiModel)]
         var lastError: AIClientError = .networkFailure("brak sieci")
         var idx = 0
         var didDiscover = false
@@ -706,8 +706,14 @@ public enum TamagoshiAIClient {
             }
         }
 
+        let reason: String
+        if case .httpError(let code, _) = lastError {
+            reason = "Gemini zwróciło błąd HTTP \(code)."
+        } else {
+            reason = lastError.shortDescriptionPL
+        }
         return AIExchangeResult(
-            replyText: "Ojej, uciekło mi Wi-Fi! Ale i tak bardzo Cię lubię, spróbujmy jeszcze raz!",
+            replyText: "Nie udało się uzyskać odpowiedzi głosowej. \(reason)",
             moodDelta: 0,
             isFromAI: false,
             status: .fallbackOffline(errorSummary: lastError.shortDescriptionPL)

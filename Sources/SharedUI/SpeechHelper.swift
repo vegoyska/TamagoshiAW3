@@ -277,6 +277,8 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             synthesizer.stopSpeaking(at: .immediate)
         }
 
+        pendingSpeechWork?.cancel()
+        voicePlayer?.stop()
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = bestPolishVoice()
         // Gentle, warm, soothing Polish storybook tone (no piercing high pitch!)

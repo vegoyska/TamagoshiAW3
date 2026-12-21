@@ -101,14 +101,6 @@ struct WatchMainView: View {
                     .rotationEffect(.degrees(orient.degrees))
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                registerTap(zone: nil)
-            }
-            .onLongPressGesture(minimumDuration: 0.48) {
-                cancelPendingTaps()
-                viewModel.hugPet()
-            }
         }
         .edgesIgnoringSafeArea(.all)
         .navigationBarHidden(true)
@@ -281,7 +273,7 @@ struct WatchMainView: View {
             )
         }
         pendingTapWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: work)
     }
 
     @ViewBuilder
@@ -337,6 +329,13 @@ struct WatchMainView: View {
             }
 
             ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { registerTap(zone: nil) }
+                    .onLongPressGesture(minimumDuration: 0.48) {
+                        cancelPendingTaps()
+                        viewModel.hugPet()
+                    }
                 if viewModel.voicePhase != .idle || viewModel.isSpeakingActive {
                     voiceListeningHalo
                 }
@@ -434,6 +433,8 @@ struct WatchMainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .contentShape(Rectangle())
 
             if viewModel.isFeedingMode {
                 feedingBottomStrip
@@ -513,7 +514,7 @@ struct WatchMainView: View {
 
     @ViewBuilder
     private func bottomIconBar(width: CGFloat) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 0) {
             ForEach(WatchCarouselAction.allCases) { item in
                 let active = (item == selectedAction)
                 let needsCleanGlow = (item == .clean && viewModel.petState.poopCount > 0)
@@ -537,8 +538,7 @@ struct WatchMainView: View {
                     KawaiiIconView(kawaiiIconKind(for: item), size: active ? 19 : 14)
                         .opacity(active || needsCleanGlow ? 1.0 : 0.78)
                 }
-                .frame(width: active ? 27 : 18, height: 27)
-                .offset(y: active ? -3.0 : 0.0)
+                .frame(width: (width - 4) / CGFloat(actionCount), height: 36)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     cancelPendingTaps()
@@ -552,19 +552,20 @@ struct WatchMainView: View {
                 .animation(.spring(response: 0.24, dampingFraction: 0.68), value: active)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 2)
         .padding(.vertical, 2)
         .background(
             Capsule()
                 .fill(Color.white.opacity(isDockExpanded ? 0.11 : 0.05))
         )
-        .scaleEffect(isDockExpanded ? 1.0 : 0.93)
+        .zIndex(1)
         .opacity(isDockExpanded ? 1.0 : 0.56)
         .animation(.spring(response: 0.34, dampingFraction: 0.72), value: isDockExpanded)
-        .gesture(
-            DragGesture(minimumDistance: 12)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
                 .onEnded { val in
                     dockAwakeTicks = 5
+                    guard abs(val.translation.width) > abs(val.translation.height) else { return }
                     let step = val.translation.width > 0 ? 1 : -1
                     let nextIdx = max(0, min(actionCount - 1, selectedAction.rawValue + step))
                     if let nextAction = WatchCarouselAction(rawValue: nextIdx) {
@@ -705,7 +706,7 @@ struct WatchMainView: View {
         switch action {
         case .pet: return .heart
         case .feed: return .apple
-        case .miniGame: return .balloonPink
+        case .miniGame: return .die
         case .story: return .book
         case .chat: return .mic
         case .clean: return .bubble

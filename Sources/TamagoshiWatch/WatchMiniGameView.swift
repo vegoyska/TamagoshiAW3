@@ -247,10 +247,10 @@ struct WatchMiniGameView: View {
                 KawaiiIconView(icon, size: bSize)
                     .frame(width: 40, height: 42)
                     .contentShape(Rectangle())
-                    .position(x: bx, y: by)
                     .onTapGesture {
                         popBalloon(b, atX: bx, atY: by)
                     }
+                    .position(x: bx, y: by)
             }
 
             // Colorful sparkle bursts when balloons pop!

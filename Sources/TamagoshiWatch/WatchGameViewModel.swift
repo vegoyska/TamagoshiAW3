@@ -19,7 +19,7 @@ public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
         switch self {
         case .pet: return "💖"
         case .feed: return "🍎"
-        case .miniGame: return "⭐"
+        case .miniGame: return "🎲"
         case .story: return "📖"
         case .chat: return "🎙️"
         case .clean: return "🫧"
@@ -840,26 +840,20 @@ public final class WatchGameViewModel: ObservableObject {
         petOffsetX = 0.0
         triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 5, scale: 1.10)
         playHaptic("directionUp")
-        let clip: String
-        let fallback: String
+        let question: String
         switch zone {
         case .leftEar:
-            clip = "voice_ask_left_ear"
-            fallback = "Podrap mnie po lewym uszku, proszę!"
+            question = "Czy podrapiesz mnie za lewym uszkiem?"
         case .rightEar:
-            clip = "voice_ask_right_ear"
-            fallback = "Podrap mnie po prawym uszku, proszę!"
+            question = "Czy podrapiesz mnie za prawym uszkiem?"
         case .nose:
-            clip = "voice_ask_nose"
-            fallback = "Podrap mnie delikatnie po nosku!"
+            question = "Czy pogłaszczesz mnie po nosku?"
         case .tummy:
-            clip = "voice_ask_tummy"
-            fallback = "Połaskocz mnie troszkę po brzuszku!"
+            question = "Czy połaskoczesz mnie po brzuszku?"
         }
-        SpeechHelper.shared.playEffectAndVoiceClip(
+        SpeechHelper.shared.playEffectAndSpeak(
             primaryVoiceEffect(forHug: false),
-            clipName: clip,
-            fallbackText: fallback,
+            text: question,
             enabled: aiConfig.ttsEnabled,
             delaySeconds: 0.42
         )
@@ -1039,10 +1033,7 @@ public final class WatchGameViewModel: ObservableObject {
         case .chat:
             startInPlaceVoiceQuestion()
         case .miniGame:
-            if petState.stage == .egg {
-                applyPetAction(.play)
-                triggerVisualReaction(.petting, effect: .stars, ticks: 5, scale: 1.15)
-            } else if petState.isSleeping {
+            if petState.isSleeping {
                 playHaptic("failure")
                 SpeechHelper.shared.speak("Jeszcze chwilkę śpię!", enabled: aiConfig.ttsEnabled)
             } else if petState.energy < 15.0 {
@@ -1753,7 +1744,6 @@ public final class WatchGameViewModel: ObservableObject {
             )
             self.voicePhase = .idle
             self.aiStatus = result.status
-            self.speechBubble = result.replyText
             if result.moodDelta != 0 {
                 var moodState = self.petState
                 TamagoshiEngine.applyMoodDelta(result.moodDelta, state: &moodState)
@@ -1763,7 +1753,7 @@ public final class WatchGameViewModel: ObservableObject {
             }
             self.triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 8, scale: 1.18)
             self.playHaptic(result.isFromAI ? "success" : "notification")
-            SpeechHelper.shared.speak(result.replyText, enabled: self.aiConfig.ttsEnabled)
+            SpeechHelper.shared.speak(result.replyText, enabled: true)
         }
     }
 
