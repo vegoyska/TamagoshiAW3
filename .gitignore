@@ -16,6 +16,8 @@ DerivedData/
 __pycache__/
 *.pyc
 .pytest_cache/
+.venv_ios/
+.tools/
 
 # OS & Secrets
 .DS_Store

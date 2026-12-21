@@ -14,6 +14,74 @@ public enum AIProviderKind: String, Codable, CaseIterable, Equatable {
     }
 }
 
+public enum WatchNetworkMode: String, Codable, CaseIterable, Equatable {
+    case directWiFi
+    case autoWiFiThenPhone
+    case phoneRelayFirst
+
+    public var titlePL: String {
+        switch self {
+        case .directWiFi: return "Bezpośrednie Wi-Fi (bez telefonu)"
+        case .autoWiFiThenPhone: return "Auto (Wi-Fi -> iPhone)"
+        case .phoneRelayFirst: return "Przez iPhone (5G / Tailscale)"
+        }
+    }
+
+    public var shortBadgePL: String {
+        switch self {
+        case .directWiFi: return "Wi-Fi Direct"
+        case .autoWiFiThenPhone: return "Auto Wi-Fi"
+        case .phoneRelayFirst: return "iPhone Relay"
+        }
+    }
+}
+
+public enum WatchOrientationMode: String, Codable, CaseIterable, Equatable {
+    case landscapeRight
+    case landscapeLeft
+    case portrait
+
+    public var degrees: Double {
+        switch self {
+        case .landscapeRight: return 90.0
+        case .landscapeLeft: return -90.0
+        case .portrait: return 0.0
+        }
+    }
+
+    public var isLandscape: Bool {
+        return self != .portrait
+    }
+
+    public var labelPL: String {
+        switch self {
+        case .landscapeRight: return "Poziomo 90°"
+        case .landscapeLeft: return "Poziomo -90°"
+        case .portrait: return "Pionowo"
+        }
+    }
+}
+
+public enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Equatable {
+    case gemini
+    case grok
+    case deepseek
+    case openai
+    case localLAN
+
+    public var id: String { return rawValue }
+
+    public var title: String {
+        switch self {
+        case .gemini: return "Gemini"
+        case .grok: return "Grok (xAI)"
+        case .deepseek: return "DeepSeek"
+        case .openai: return "OpenAI"
+        case .localLAN: return "LAN / Ollama"
+        }
+    }
+}
+
 public enum AIServiceStatus: Equatable {
     case unconfigured
     case loading
@@ -64,30 +132,108 @@ public struct AIConfig: Codable, Equatable {
     Na samym końcu odpowiedzi możesz opcjonalnie dodać tag nastroju [MOOD:+5] lub [MOOD:-3] (zakres od -10 do +10).
     """
 
+    public var activePreset: AIProviderPreset
     public var provider: AIProviderKind
+    /// Legacy single-key slot kept synchronized with the active provider for backwards compatibility.
     public var apiKey: String
+    public var geminiAPIKey: String
+    public var grokAPIKey: String
+    public var customAPIKey: String
+    public var geminiModel: String
+    public var grokModel: String
     public var baseURL: String
     public var model: String
     public var customPersona: String
     public var ttsEnabled: Bool
+    public var networkMode: WatchNetworkMode
+    public var orientationMode: WatchOrientationMode
     public var preferIPhoneRelay: Bool
+    public var updatedAt: Date
 
     public init(
+        activePreset: AIProviderPreset = .gemini,
         provider: AIProviderKind = .gemini,
         apiKey: String = "",
+        geminiAPIKey: String = "",
+        grokAPIKey: String = "",
+        customAPIKey: String = "",
+        geminiModel: String = "gemini-2.5-flash",
+        grokModel: String = "grok-3-mini",
         baseURL: String = "https://generativelanguage.googleapis.com/v1beta",
         model: String = "gemini-2.5-flash",
         customPersona: String = AIConfig.defaultPersonaPL,
         ttsEnabled: Bool = true,
-        preferIPhoneRelay: Bool = true
+        networkMode: WatchNetworkMode = .directWiFi,
+        orientationMode: WatchOrientationMode = .landscapeRight,
+        preferIPhoneRelay: Bool = false,
+        updatedAt: Date = Date()
     ) {
+        self.activePreset = activePreset
         self.provider = provider
         self.apiKey = apiKey
+        self.geminiAPIKey = geminiAPIKey.isEmpty && provider == .gemini ? apiKey : geminiAPIKey
+        self.grokAPIKey = grokAPIKey.isEmpty && activePreset == .grok ? apiKey : grokAPIKey
+        self.customAPIKey = customAPIKey.isEmpty && activePreset != .gemini && activePreset != .grok ? apiKey : customAPIKey
+        self.geminiModel = geminiModel
+        self.grokModel = grokModel
         self.baseURL = baseURL
         self.model = model
         self.customPersona = customPersona
         self.ttsEnabled = ttsEnabled
+        self.networkMode = networkMode
+        self.orientationMode = orientationMode
         self.preferIPhoneRelay = preferIPhoneRelay
+        self.updatedAt = updatedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case activePreset, provider, apiKey, geminiAPIKey, grokAPIKey, customAPIKey
+        case geminiModel, grokModel, baseURL, model, customPersona, ttsEnabled
+        case networkMode, orientationMode, preferIPhoneRelay, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedProvider = try c.decodeIfPresent(AIProviderKind.self, forKey: .provider) ?? .gemini
+        let decodedBase = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? "https://generativelanguage.googleapis.com/v1beta"
+        let inferredPreset: AIProviderPreset
+        if let p = try c.decodeIfPresent(AIProviderPreset.self, forKey: .activePreset) {
+            inferredPreset = p
+        } else if decodedProvider == .gemini {
+            inferredPreset = .gemini
+        } else if decodedBase.lowercased().contains("x.ai") {
+            inferredPreset = .grok
+        } else if decodedBase.lowercased().contains("deepseek") {
+            inferredPreset = .deepseek
+        } else if decodedBase.lowercased().hasPrefix("http://") {
+            inferredPreset = .localLAN
+        } else {
+            inferredPreset = .openai
+        }
+
+        let legacyKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        let decodedGeminiKey = try c.decodeIfPresent(String.self, forKey: .geminiAPIKey) ?? (inferredPreset == .gemini ? legacyKey : "")
+        let decodedGrokKey = try c.decodeIfPresent(String.self, forKey: .grokAPIKey) ?? (inferredPreset == .grok ? legacyKey : "")
+        let decodedCustomKey = try c.decodeIfPresent(String.self, forKey: .customAPIKey) ?? (inferredPreset != .gemini && inferredPreset != .grok ? legacyKey : "")
+        let decodedRelay = try c.decodeIfPresent(Bool.self, forKey: .preferIPhoneRelay) ?? false
+        let decodedNetMode = try c.decodeIfPresent(WatchNetworkMode.self, forKey: .networkMode) ?? (decodedRelay ? .autoWiFiThenPhone : .directWiFi)
+
+        self.activePreset = inferredPreset
+        self.provider = decodedProvider
+        self.apiKey = legacyKey
+        self.geminiAPIKey = decodedGeminiKey
+        self.grokAPIKey = decodedGrokKey
+        self.customAPIKey = decodedCustomKey
+        self.geminiModel = try c.decodeIfPresent(String.self, forKey: .geminiModel) ?? "gemini-2.5-flash"
+        self.grokModel = try c.decodeIfPresent(String.self, forKey: .grokModel) ?? "grok-3-mini"
+        self.baseURL = decodedBase
+        self.model = try c.decodeIfPresent(String.self, forKey: .model) ?? "gemini-2.5-flash"
+        self.customPersona = try c.decodeIfPresent(String.self, forKey: .customPersona) ?? AIConfig.defaultPersonaPL
+        self.ttsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ttsEnabled) ?? true
+        self.networkMode = decodedNetMode
+        self.orientationMode = try c.decodeIfPresent(WatchOrientationMode.self, forKey: .orientationMode) ?? .landscapeRight
+        self.preferIPhoneRelay = decodedNetMode == .phoneRelayFirst
+        self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
     public var trimmedBaseURL: String {
@@ -98,8 +244,31 @@ public struct AIConfig: Codable, Equatable {
         return trimmed
     }
 
+    public var trimmedGeminiKey: String {
+        return geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var trimmedGrokKey: String {
+        return grokAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var trimmedCustomKey: String {
+        return customAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Returns the active API key matching the currently selected provider/preset.
     public var trimmedAPIKey: String {
-        return apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch activePreset {
+        case .gemini:
+            let g = trimmedGeminiKey
+            return g.isEmpty ? apiKey.trimmingCharacters(in: .whitespacesAndNewlines) : g
+        case .grok:
+            let x = trimmedGrokKey
+            return x.isEmpty ? apiKey.trimmingCharacters(in: .whitespacesAndNewlines) : x
+        case .deepseek, .openai, .localLAN:
+            let c = trimmedCustomKey
+            return c.isEmpty ? apiKey.trimmingCharacters(in: .whitespacesAndNewlines) : c
+        }
     }
 
     public var isLocalHTTP: Bool {
@@ -113,7 +282,6 @@ public struct AIConfig: Codable, Equatable {
         case .gemini:
             return true
         case .openaiCompatible:
-            // Local LAN/Ollama/Python servers often do not require a Bearer token
             return !isLocalHTTP
         }
     }
@@ -131,49 +299,46 @@ public struct AIConfig: Codable, Equatable {
         return true
     }
 
-    public mutating func applyPreset(_ preset: AIProviderPreset) {
-        switch preset {
-        case .gemini:
-            provider = .gemini
-            baseURL = "https://generativelanguage.googleapis.com/v1beta"
-            model = "gemini-2.5-flash"
-        case .grok:
-            provider = .openaiCompatible
-            baseURL = "https://api.x.ai/v1"
-            model = "grok-3-mini"
-        case .deepseek:
-            provider = .openaiCompatible
-            baseURL = "https://api.deepseek.com/v1"
-            model = "deepseek-chat"
-        case .openai:
-            provider = .openaiCompatible
-            baseURL = "https://api.openai.com/v1"
-            model = "gpt-4o-mini"
-        case .localLAN:
-            provider = .openaiCompatible
-            baseURL = "http://192.168.1.100:11434/v1"
-            model = "llama3.2"
-            preferIPhoneRelay = true
-        }
-    }
-}
-
-public enum AIProviderPreset: String, CaseIterable, Identifiable {
-    case gemini
-    case grok
-    case deepseek
-    case openai
-    case localLAN
-
-    public var id: String { return rawValue }
-
-    public var title: String {
-        switch self {
+    public var activeProviderShortLabel: String {
+        if provider == .offline { return "Offline" }
+        switch activePreset {
         case .gemini: return "Gemini"
         case .grok: return "Grok"
         case .deepseek: return "DeepSeek"
         case .openai: return "OpenAI"
-        case .localLAN: return "LAN / Ollama"
+        case .localLAN: return "LAN"
         }
+    }
+
+    public mutating func applyPreset(_ preset: AIProviderPreset) {
+        activePreset = preset
+        switch preset {
+        case .gemini:
+            provider = .gemini
+            baseURL = "https://generativelanguage.googleapis.com/v1beta"
+            model = geminiModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "gemini-2.5-flash" : geminiModel
+            apiKey = trimmedGeminiKey
+        case .grok:
+            provider = .openaiCompatible
+            baseURL = "https://api.x.ai/v1"
+            model = grokModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "grok-3-mini" : grokModel
+            apiKey = trimmedGrokKey
+        case .deepseek:
+            provider = .openaiCompatible
+            baseURL = "https://api.deepseek.com/v1"
+            model = "deepseek-chat"
+            apiKey = trimmedCustomKey
+        case .openai:
+            provider = .openaiCompatible
+            baseURL = "https://api.openai.com/v1"
+            model = "gpt-4o-mini"
+            apiKey = trimmedCustomKey
+        case .localLAN:
+            provider = .openaiCompatible
+            baseURL = "http://192.168.1.100:11434/v1"
+            model = "llama3.2"
+            apiKey = trimmedCustomKey
+        }
+        updatedAt = Date()
     }
 }

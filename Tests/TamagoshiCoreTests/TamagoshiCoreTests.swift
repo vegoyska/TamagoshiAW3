@@ -119,4 +119,37 @@ final class TamagoshiCoreTests: XCTestCase {
             XCTAssertEqual(code, 429)
         }
     }
+
+    func testSeparateGeminiAndGrokKeysAndDirectWiFiDefaults() throws {
+        var config = AIConfig(
+            geminiAPIKey: "GEM_KEY_123",
+            grokAPIKey: "XAI_KEY_456"
+        )
+        XCTAssertEqual(config.networkMode, .directWiFi)
+        XCTAssertEqual(config.orientationMode, .landscapeRight)
+        XCTAssertEqual(config.trimmedAPIKey, "GEM_KEY_123")
+
+        // Switch to Grok without losing Gemini key
+        config.applyPreset(.grok)
+        XCTAssertEqual(config.provider, .openaiCompatible)
+        XCTAssertEqual(config.baseURL, "https://api.x.ai/v1")
+        XCTAssertEqual(config.trimmedAPIKey, "XAI_KEY_456")
+        XCTAssertEqual(config.trimmedGeminiKey, "GEM_KEY_123")
+
+        let grokReq = try TamagoshiAIClient.buildURLRequest(
+            config: config,
+            petState: PetState(),
+            history: [],
+            userMessage: "Hej Grok!"
+        )
+        XCTAssertEqual(grokReq.value(forHTTPHeaderField: "Authorization"), "Bearer XAI_KEY_456")
+
+        // Round-trip Codable persistence preserves both keys and modes
+        let encoded = try JSONEncoder().encode(config)
+        let decoded = try JSONDecoder().decode(AIConfig.self, from: encoded)
+        XCTAssertEqual(decoded.trimmedGeminiKey, "GEM_KEY_123")
+        XCTAssertEqual(decoded.trimmedGrokKey, "XAI_KEY_456")
+        XCTAssertEqual(decoded.networkMode, .directWiFi)
+        XCTAssertEqual(decoded.orientationMode, .landscapeRight)
+    }
 }

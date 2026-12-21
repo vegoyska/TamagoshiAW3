@@ -6,9 +6,7 @@ struct TamagoshiWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationView {
-                WatchMainView(viewModel: viewModel)
-            }
+            WatchMainView(viewModel: viewModel)
         }
     }
 }

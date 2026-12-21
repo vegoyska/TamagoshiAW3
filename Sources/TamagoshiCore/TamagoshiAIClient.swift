@@ -55,6 +55,18 @@ public enum TamagoshiAIClient {
     public static let maxOutputTokens: Int = 160
     public static let requestTimeoutSeconds: TimeInterval = 18.0
 
+    /// Dedicated URLSession tuned for standalone Apple Watch Series 3 local Wi-Fi (2.4 GHz) without waiting for iPhone BT.
+    public static let directWiFiSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = requestTimeoutSeconds
+        cfg.timeoutIntervalForResource = 25.0
+        cfg.waitsForConnectivity = false
+        cfg.allowsExpensiveNetworkAccess = true
+        cfg.allowsConstrainedNetworkAccess = true
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
+    }()
+
     public static func buildSystemPrompt(
         config: AIConfig,
         petState: PetState,
@@ -121,15 +133,16 @@ public enum TamagoshiAIClient {
                 "parts": [["text": userMessage]]
             ])
 
+            let generationConfig: [String: Any] = [
+                "maxOutputTokens": maxOutputTokens,
+                "temperature": 0.85
+            ]
             let payload: [String: Any] = [
                 "system_instruction": [
                     "parts": [["text": systemPrompt]]
                 ],
                 "contents": contents,
-                "generationConfig": [
-                    "maxOutputTokens": maxOutputTokens,
-                    "temperature": 0.85
-                ]
+                "generationConfig": generationConfig
             ]
 
             var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
@@ -293,7 +306,7 @@ public enum TamagoshiAIClient {
         userMessage: String,
         now: Date = Date(),
         calendar: Calendar = Calendar.current,
-        session: URLSession = .shared
+        session: URLSession = TamagoshiAIClient.directWiFiSession
     ) async -> AIExchangeResult {
         if !config.isConfiguredForOnline {
             let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
@@ -323,7 +336,7 @@ public enum TamagoshiAIClient {
                 data: data,
                 httpStatus: httpResponse.statusCode
             )
-            let label = config.provider == .gemini ? "Gemini" : config.model
+            let label = config.activeProviderShortLabel
             return AIExchangeResult(
                 replyText: parsed.text,
                 moodDelta: parsed.moodDelta,

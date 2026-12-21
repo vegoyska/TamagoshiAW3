@@ -105,11 +105,18 @@ class TestTamagoshiProjectAndLogic(unittest.TestCase):
     def test_watch_app_uses_single_cgimage_sprite_and_crown(self):
         sprite_src = (ROOT / "Sources" / "SharedUI" / "PixelSpriteView.swift").read_text(encoding="utf-8")
         watch_src = (ROOT / "Sources" / "TamagoshiWatch" / "WatchMainView.swift").read_text(encoding="utf-8")
+        cfg_src = (ROOT / "Sources" / "TamagoshiCore" / "AIConfig.swift").read_text(encoding="utf-8")
 
         self.assertIn(".interpolation(.none)", sprite_src)
         self.assertIn("CGContext", sprite_src)
         self.assertIn(".digitalCrownRotation", watch_src)
         self.assertIn(".focusable(true)", watch_src)
+        self.assertIn(".edgesIgnoringSafeArea(.all)", watch_src)
+        self.assertIn(".rotationEffect", watch_src)
+        self.assertNotIn('Text("◀")', watch_src)
+        self.assertIn("grokAPIKey", cfg_src)
+        self.assertIn("geminiAPIKey", cfg_src)
+        self.assertIn("case directWiFi", cfg_src)
 
 
 if __name__ == "__main__":

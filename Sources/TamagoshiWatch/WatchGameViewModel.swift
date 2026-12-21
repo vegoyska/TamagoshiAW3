@@ -3,31 +3,37 @@ import SwiftUI
 import WatchKit
 
 public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
-    case feed = 0
-    case chat = 1
-    case miniGame = 2
-    case clean = 3
-    case sleep = 4
+    case pet = 0
+    case feed = 1
+    case chat = 2
+    case miniGame = 3
+    case clean = 4
+    case sleep = 5
+    case settings = 6
 
     public var id: Int { return rawValue }
 
     public var icon: String {
         switch self {
+        case .pet: return "🐾"
         case .feed: return "🍖"
         case .chat: return "🎙️"
         case .miniGame: return "🎮"
         case .clean: return "🧼"
         case .sleep: return "💤"
+        case .settings: return "⚙️"
         }
     }
 
     public var titlePL: String {
         switch self {
+        case .pet: return "Głaszcz"
         case .feed: return "Karm"
         case .chat: return "AI Czat"
         case .miniGame: return "Gra"
         case .clean: return "Sprzątaj"
         case .sleep: return "Sen"
+        case .settings: return "AI/Wi-Fi"
         }
     }
 }
@@ -43,6 +49,7 @@ public final class WatchGameViewModel: ObservableObject {
     @Published public var spriteFrame: Int = 0
     @Published public var showChatSheet: Bool = false
     @Published public var showMiniGameSheet: Bool = false
+    @Published public var showSettingsSheet: Bool = false
 
     private let syncManager = WatchSyncManager.shared
 
@@ -54,22 +61,95 @@ public final class WatchGameViewModel: ObservableObject {
 
         let loadedConfig = PetPersistence.loadConfig()
         self.aiConfig = loadedConfig
-        self.aiStatus = loadedConfig.isConfiguredForOnline
-            ? .okOnline(providerLabel: loadedConfig.provider == .gemini ? "Gemini" : loadedConfig.model)
-            : .unconfigured
+        self.aiStatus = Self.statusFromConfig(loadedConfig)
 
         syncManager.onConfigReceived = { [weak self] newConfig in
             Task { @MainActor in
-                self?.aiConfig = newConfig
-                self?.aiStatus = newConfig.isConfiguredForOnline
-                    ? .okOnline(providerLabel: newConfig.provider == .gemini ? "Gemini" : newConfig.model)
-                    : .unconfigured
-                self?.speechBubble = "Nowy mózg AI załadowany!"
-                self?.playHaptic("success")
+                self?.applyIncomingConfig(newConfig)
             }
         }
         syncManager.activate()
+        syncManager.requestConfigFromPhone(completion: nil)
         syncManager.pushPetStateToPhone(loadedState)
+    }
+
+    private static func statusFromConfig(_ config: AIConfig) -> AIServiceStatus {
+        return config.isConfiguredForOnline
+            ? .okOnline(providerLabel: config.activeProviderShortLabel)
+            : .unconfigured
+    }
+
+    private func applyIncomingConfig(_ newConfig: AIConfig) {
+        aiConfig = newConfig
+        aiStatus = Self.statusFromConfig(newConfig)
+        PetPersistence.saveConfig(newConfig)
+        speechBubble = "Załadowano AI: \(newConfig.activeProviderShortLabel) (\(newConfig.networkMode.shortBadgePL))!"
+        playHaptic("success")
+    }
+
+    public func pullConfigFromPhone(completion: ((Bool) -> Void)? = nil) {
+        syncManager.requestConfigFromPhone { ok in
+            completion?(ok)
+        }
+    }
+
+    public func switchWatchProvider(_ preset: AIProviderPreset) {
+        var updated = aiConfig
+        updated.applyPreset(preset)
+        aiConfig = updated
+        aiStatus = Self.statusFromConfig(updated)
+        PetPersistence.saveConfig(updated)
+        speechBubble = updated.isConfiguredForOnline
+            ? "Przełączono na \(updated.activeProviderShortLabel)!"
+            : "Brak klucza dla \(preset.title) — wpisz w apce iPhone."
+        playHaptic(updated.isConfiguredForOnline ? "success" : "failure")
+    }
+
+    public func cycleNetworkMode() {
+        var updated = aiConfig
+        switch updated.networkMode {
+        case .directWiFi:
+            updated.networkMode = .autoWiFiThenPhone
+        case .autoWiFiThenPhone:
+            updated.networkMode = .phoneRelayFirst
+        case .phoneRelayFirst:
+            updated.networkMode = .directWiFi
+        }
+        updated.preferIPhoneRelay = (updated.networkMode == .phoneRelayFirst)
+        aiConfig = updated
+        PetPersistence.saveConfig(updated)
+        playHaptic("click")
+    }
+
+    public func cycleOrientationMode() {
+        var updated = aiConfig
+        switch updated.orientationMode {
+        case .landscapeRight:
+            updated.orientationMode = .landscapeLeft
+        case .landscapeLeft:
+            updated.orientationMode = .portrait
+        case .portrait:
+            updated.orientationMode = .landscapeRight
+        }
+        aiConfig = updated
+        PetPersistence.saveConfig(updated)
+        playHaptic("click")
+    }
+
+    public func testDirectAIConnection(completion: @escaping (String) -> Void) {
+        let cfg = aiConfig
+        let state = petState
+        Task {
+            let res = await performAIChatRequest(
+                config: cfg,
+                petState: state,
+                history: [],
+                userMessage: "Powiedz jednym słowem: działam!"
+            )
+            self.aiStatus = res.status
+            self.playHaptic(res.isFromAI ? "success" : "failure")
+            completion("[\(res.status.badgeText)] \(res.replyText)")
+        }
     }
 
     public func tickAnimationAndTime() {
@@ -83,12 +163,20 @@ public final class WatchGameViewModel: ObservableObject {
     }
 
     public func triggerCarouselAction(_ action: WatchCarouselAction) {
+        if action == .settings {
+            playHaptic("click")
+            showSettingsSheet = true
+            return
+        }
+
         if petState.isHibernating {
             applyPetAction(.revive)
             return
         }
 
         switch action {
+        case .pet:
+            applyPetAction(.pet)
         case .feed:
             applyPetAction(.feed)
         case .chat:
@@ -111,6 +199,8 @@ public final class WatchGameViewModel: ObservableObject {
             applyPetAction(.clean)
         case .sleep:
             applyPetAction(.toggleSleep)
+        case .settings:
+            showSettingsSheet = true
         }
     }
 
@@ -160,33 +250,11 @@ public final class WatchGameViewModel: ObservableObject {
         let currentState = petState
 
         Task {
-            var result: AIExchangeResult?
-
-            // Prefer iPhone relay when enabled & reachable (uses iPhone 16 Pro's 5G / 5GHz Wi-Fi / Tailscale)
-            if currentConfig.preferIPhoneRelay && currentConfig.isConfiguredForOnline {
-                result = await syncManager.relayAIRequestToPhone(
-                    config: currentConfig,
-                    petState: currentState,
-                    history: snapshotHistory,
-                    userMessage: trimmed
-                )
-            }
-
-            // Fallback to direct URLSession from Apple Watch (2.4GHz Wi-Fi or BT proxy)
-            if result == nil {
-                result = await TamagoshiAIClient.sendChat(
-                    config: currentConfig,
-                    petState: currentState,
-                    history: snapshotHistory,
-                    userMessage: trimmed
-                )
-            }
-
-            let finalResult = result ?? AIExchangeResult(
-                replyText: TamagoshiAIClient.offlineReply(for: trimmed, petState: currentState),
-                moodDelta: 0,
-                isFromAI: false,
-                status: .fallbackOffline(errorSummary: "brak połączenia")
+            let finalResult = await performAIChatRequest(
+                config: currentConfig,
+                petState: currentState,
+                history: snapshotHistory,
+                userMessage: trimmed
             )
 
             self.isSendingAI = false
@@ -209,6 +277,64 @@ public final class WatchGameViewModel: ObservableObject {
             self.appendHistory(assistantTurn)
             self.playHaptic(finalResult.isFromAI ? "success" : "notification")
             SpeechHelper.shared.speak(finalResult.replyText, enabled: self.aiConfig.ttsEnabled)
+        }
+    }
+
+    private func performAIChatRequest(
+        config: AIConfig,
+        petState: PetState,
+        history: [ChatTurn],
+        userMessage: String
+    ) async -> AIExchangeResult {
+        switch config.networkMode {
+        case .directWiFi:
+            // Pure standalone Apple Watch local Wi-Fi (no iPhone relay wait!)
+            return await TamagoshiAIClient.sendChat(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage,
+                session: TamagoshiAIClient.directWiFiSession
+            )
+
+        case .autoWiFiThenPhone:
+            let direct = await TamagoshiAIClient.sendChat(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage,
+                session: TamagoshiAIClient.directWiFiSession
+            )
+            if direct.isFromAI || !config.isConfiguredForOnline {
+                return direct
+            }
+            if let relayed = await syncManager.relayAIRequestToPhone(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage
+            ) {
+                return relayed
+            }
+            return direct
+
+        case .phoneRelayFirst:
+            if config.isConfiguredForOnline,
+               let relayed = await syncManager.relayAIRequestToPhone(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage
+               ) {
+                return relayed
+            }
+            return await TamagoshiAIClient.sendChat(
+                config: config,
+                petState: petState,
+                history: history,
+                userMessage: userMessage,
+                session: TamagoshiAIClient.directWiFiSession
+            )
         }
     }
 

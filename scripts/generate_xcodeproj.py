@@ -124,6 +124,7 @@ def generate_pbxproj():
         "Sources/TamagoshiWatch/WatchMainView.swift",
         "Sources/TamagoshiWatch/WatchChatView.swift",
         "Sources/TamagoshiWatch/WatchMiniGameView.swift",
+        "Sources/TamagoshiWatch/WatchSettingsView.swift",
     ]
 
     ios_assets = "Resources/iOS/Assets.xcassets"

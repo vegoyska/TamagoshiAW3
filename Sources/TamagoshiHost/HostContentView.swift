@@ -3,8 +3,11 @@ import SwiftUI
 struct HostContentView: View {
     @ObservedObject private var syncManager = WatchSyncManager.shared
     @State private var config: AIConfig = PetPersistence.loadConfig()
-    @State private var showAPIKey: Bool = false
+    @State private var showGeminiKey: Bool = false
+    @State private var showGrokKey: Bool = false
+    @State private var showCustomKey: Bool = false
     @State private var testStatus: String = "Gotowy do testu"
+    @State private var saveBanner: String = ""
     @State private var isTesting: Bool = false
     @State private var spriteFrame: Int = 0
 
@@ -36,13 +39,13 @@ struct HostContentView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(previewState.name) — \(previewState.stage.displayNamePL)")
                                 .font(.headline)
-                            Text("Sytość: \(Int(previewState.hunger))% • Humor: \(Int(previewState.happiness))%")
+                            Text("Aktywne AI: \(config.activeProviderShortLabel) (\(config.model))")
+                                .font(.caption)
+                                .foregroundColor(.green)
+                            Text("Sieć zegarka: \(config.networkMode.shortBadgePL)")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                            Text("Energia: \(Int(previewState.energy))% • Czystość: \(Int(previewState.hygiene))%")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Text("Status Watch: \(syncManager.lastSyncNote)")
+                            Text("Sync: \(syncManager.lastSyncNote)")
                                 .font(.caption2)
                                 .foregroundColor(syncManager.isReachable ? .green : .orange)
                         }
@@ -50,20 +53,22 @@ struct HostContentView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section(header: Text("Szybki Preset Dostawcy AI")) {
+                Section(header: Text("1. Wybierz Aktywny Mózg AI")) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(AIProviderPreset.allCases) { preset in
+                                let isSelected = config.activePreset == preset && config.provider != .offline
                                 Button(action: {
                                     config.applyPreset(preset)
                                     PetPersistence.saveConfig(config)
+                                    saveBanner = "Wybrano: \(preset.title) — kliknij Wyślij na zegarek"
                                 }) {
                                     Text(preset.title)
-                                        .font(.caption)
+                                        .font(.system(size: 13, weight: isSelected ? .bold : .regular))
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
-                                        .background(Color.green.opacity(0.18))
-                                        .foregroundColor(.primary)
+                                        .background(isSelected ? Color.green : Color.green.opacity(0.16))
+                                        .foregroundColor(isSelected ? .black : .primary)
                                         .cornerRadius(8)
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -79,20 +84,87 @@ struct HostContentView: View {
                     }
                 }
 
-                Section(header: Text("Parametry Połączenia AI")) {
-                    HStack {
-                        if showAPIKey {
-                            TextField("Klucz API (Gemini / Grok / DeepSeek)", text: $config.apiKey)
-                                .autocapitalization(.none)
-                                .disableAutocorrection(true)
-                        } else {
-                            SecureField("Klucz API (Gemini / Grok / DeepSeek)", text: $config.apiKey)
-                                .autocapitalization(.none)
-                                .disableAutocorrection(true)
-                        }
-                        Button(action: { showAPIKey.toggle() }) {
-                            Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                Section(header: Text("2. Klucze API (Oba trafiają na zegarek)")) {
+                    // Google Gemini API Key
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Google Gemini API Key")
+                                .font(.caption)
                                 .foregroundColor(.secondary)
+                            Spacer()
+                            Text(config.trimmedGeminiKey.isEmpty ? "Brak" : "✅ Zapisany")
+                                .font(.caption2)
+                                .foregroundColor(config.trimmedGeminiKey.isEmpty ? .orange : .green)
+                        }
+                        HStack {
+                            if showGeminiKey {
+                                TextField("AIzaSy...", text: $config.geminiAPIKey)
+                                    .autocapitalization(.none)
+                                    .disableAutocorrection(true)
+                            } else {
+                                SecureField("AIzaSy...", text: $config.geminiAPIKey)
+                                    .autocapitalization(.none)
+                                    .disableAutocorrection(true)
+                            }
+                            Button(action: { showGeminiKey.toggle() }) {
+                                Image(systemName: showGeminiKey ? "eye.slash" : "eye")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+
+                    // xAI Grok API Key
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("xAI Grok API Key")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Text(config.trimmedGrokKey.isEmpty ? "Brak" : "✅ Zapisany")
+                                .font(.caption2)
+                                .foregroundColor(config.trimmedGrokKey.isEmpty ? .orange : .green)
+                        }
+                        HStack {
+                            if showGrokKey {
+                                TextField("xai-...", text: $config.grokAPIKey)
+                                    .autocapitalization(.none)
+                                    .disableAutocorrection(true)
+                            } else {
+                                SecureField("xai-...", text: $config.grokAPIKey)
+                                    .autocapitalization(.none)
+                                    .disableAutocorrection(true)
+                            }
+                            Button(action: { showGrokKey.toggle() }) {
+                                Image(systemName: showGrokKey ? "eye.slash" : "eye")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+
+                    // Optional DeepSeek / OpenAI / LAN key
+                    if config.activePreset == .deepseek || config.activePreset == .openai || config.activePreset == .localLAN {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Klucz API dla \(config.activePreset.title) (opcjonalny dla LAN)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            HStack {
+                                if showCustomKey {
+                                    TextField("sk-...", text: $config.customAPIKey)
+                                        .autocapitalization(.none)
+                                        .disableAutocorrection(true)
+                                } else {
+                                    SecureField("sk-...", text: $config.customAPIKey)
+                                        .autocapitalization(.none)
+                                        .disableAutocorrection(true)
+                                }
+                                Button(action: { showCustomKey.toggle() }) {
+                                    Image(systemName: showCustomKey ? "eye.slash" : "eye")
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
                         }
                     }
 
@@ -101,32 +173,44 @@ struct HostContentView: View {
                         .disableAutocorrection(true)
                         .keyboardType(.URL)
 
-                    TextField("Model (np. gemini-2.5-flash)", text: $config.model)
+                    TextField("Aktywny model (np. gemini-2.5-flash / grok-3-mini)", text: $config.model)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
 
-                Section(header: Text("Osobowość i Opcje Zegarka")) {
-                    Toggle("Głos zwierzaka (TTS pl-PL)", isOn: $config.ttsEnabled)
-                    Toggle("Tuneluj AI przez iPhone'a (5G / 5GHz / Tailscale)", isOn: $config.preferIPhoneRelay)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("System Prompt (charakter Tamagoshi):")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextEditor(text: $config.customPersona)
-                            .frame(minHeight: 90)
-                            .font(.footnote)
+                Section(header: Text("3. Praca bez Telefonu (Lokalne Wi-Fi)")) {
+                    Picker("Tryb sieci zegarka", selection: $config.networkMode) {
+                        ForEach(WatchNetworkMode.allCases, id: \.self) { mode in
+                            Text(mode.titlePL).tag(mode)
+                        }
                     }
+
+                    Text("Wybierz „Bezpośrednie Wi-Fi”, wyślij klucze na zegarek, a potem możesz wyłączyć Bluetooth na Apple Watchu — zegarek połączy się sam przez domowe Wi-Fi 2.4 GHz bez iPhone'a.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    Picker("Orientacja ekranu zegarka", selection: $config.orientationMode) {
+                        ForEach(WatchOrientationMode.allCases, id: \.self) { mode in
+                            Text(mode.labelPL).tag(mode)
+                        }
+                    }
+
+                    Toggle("Głos zwierzaka (TTS pl-PL)", isOn: $config.ttsEnabled)
+                }
+
+                Section(header: Text("4. Osobowość Piksela")) {
+                    TextEditor(text: $config.customPersona)
+                        .frame(minHeight: 80)
+                        .font(.footnote)
 
                     Button("Przywróć domyślny charakter Piksela") {
                         config.customPersona = AIConfig.defaultPersonaPL
-                        PetPersistence.saveConfig(config)
+                        persistConfig()
                     }
                     .foregroundColor(.orange)
                 }
 
-                Section(header: Text("Test i Synchronizacja")) {
+                Section(header: Text("5. Test i Wysłanie na Zegarek")) {
                     Button(action: runConnectionTest) {
                         HStack {
                             if isTesting {
@@ -134,7 +218,7 @@ struct HostContentView: View {
                             } else {
                                 Image(systemName: "bolt.horizontal.circle.fill")
                             }
-                            Text("Testuj połączenie z AI")
+                            Text("Testuj \(config.activeProviderShortLabel) na iPhonie")
                         }
                     }
                     .disabled(isTesting)
@@ -143,34 +227,79 @@ struct HostContentView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
 
-                    Button(action: {
-                        PetPersistence.saveConfig(config)
-                        syncManager.pushConfigToWatch(config)
-                    }) {
+                    Button(action: saveAndPushToWatch) {
                         HStack {
                             Image(systemName: "applewatch.radiowaves.left.and.right")
-                            Text("Zapisz i Wyślij na Apple Watch")
+                            Text("Zapisz i Wyślij Klucze na Apple Watch")
                                 .font(.system(size: 16, weight: .bold))
                         }
                         .foregroundColor(.green)
+                    }
+
+                    if !saveBanner.isEmpty {
+                        Text(saveBanner)
+                            .font(.caption)
+                            .foregroundColor(.green)
                     }
                 }
             }
             .navigationTitle("Tamagoshi Bridge")
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .onChange(of: config) { _ in
+            persistConfig()
+        }
         .onReceive(animTimer) { _ in
             spriteFrame = (spriteFrame + 1) % 2
         }
     }
 
+    private func persistConfig() {
+        var synced = config
+        if synced.activePreset == .gemini {
+            synced.geminiModel = synced.model
+            synced.apiKey = synced.trimmedGeminiKey
+        } else if synced.activePreset == .grok {
+            synced.grokModel = synced.model
+            synced.apiKey = synced.trimmedGrokKey
+        } else {
+            synced.apiKey = synced.trimmedCustomKey
+        }
+        synced.preferIPhoneRelay = (synced.networkMode == .phoneRelayFirst)
+        PetPersistence.saveConfig(synced)
+    }
+
+    private func saveAndPushToWatch() {
+        persistConfig()
+        var toSend = config
+        if toSend.activePreset == .gemini {
+            toSend.geminiModel = toSend.model
+            toSend.apiKey = toSend.trimmedGeminiKey
+        } else if toSend.activePreset == .grok {
+            toSend.grokModel = toSend.model
+            toSend.apiKey = toSend.trimmedGrokKey
+        } else {
+            toSend.apiKey = toSend.trimmedCustomKey
+        }
+        toSend.preferIPhoneRelay = (toSend.networkMode == .phoneRelayFirst)
+        toSend.updatedAt = Date()
+        config = toSend
+        PetPersistence.saveConfig(toSend)
+        syncManager.pushConfigToWatch(toSend)
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        saveBanner = "Wysłano (\(fmt.string(from: toSend.updatedAt))): \(toSend.activeProviderShortLabel) | Gemini=\(toSend.trimmedGeminiKey.isEmpty ? "brak" : "OK") | Grok=\(toSend.trimmedGrokKey.isEmpty ? "brak" : "OK")"
+    }
+
     private func runConnectionTest() {
-        PetPersistence.saveConfig(config)
+        persistConfig()
         isTesting = true
-        testStatus = "Wysyłanie testu do \(config.model)..."
+        testStatus = "Wysyłanie testu do \(config.activeProviderShortLabel) (\(config.model))..."
+        let snapshot = PetPersistence.loadConfig()
         Task {
             let result = await TamagoshiAIClient.sendChat(
-                config: config,
+                config: snapshot,
                 petState: previewState,
                 history: [],
                 userMessage: "Przywitaj się krótko ze swoim właścicielem!"
