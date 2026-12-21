@@ -586,7 +586,7 @@ public enum TamagoshiAIClient {
         now: Date = Date(),
         calendar: Calendar = Calendar.current
     ) throws -> URLRequest {
-        let rawKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let rawKey = config.activePreset == .gemini ? config.trimmedAPIKey : config.trimmedGeminiKey
         let geminiKey = sanitizeAPIKey(rawKey)
         guard !geminiKey.isEmpty else {
             throw AIClientError.notConfigured
@@ -647,7 +647,7 @@ public enum TamagoshiAIClient {
         calendar: Calendar = Calendar.current,
         session: URLSession = TamagoshiAIClient.directWiFiSession
     ) async -> AIExchangeResult {
-        let rawKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let rawKey = config.activePreset == .gemini ? config.trimmedAPIKey : config.trimmedGeminiKey
         let geminiKey = sanitizeAPIKey(rawKey)
         guard !geminiKey.isEmpty else {
             return AIExchangeResult(

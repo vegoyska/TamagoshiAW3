@@ -472,13 +472,15 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         let duration = 0.34
         let count = Int(sampleRate * duration)
         var out = [Double](repeating: 0.0, count: count)
-        let taps = [0.02, 0.17]
+        let taps = [0.018, 0.181]
         for tap in taps {
             for i in 0..<count {
                 let dt = Double(i) / sampleRate - tap
                 if dt < 0 || dt > 0.11 { continue }
                 let decay = exp(-dt * 42.0)
-                let body = 0.60 * sin(2.0 * Double.pi * 240.0 * dt)
+                let impact = 0.45 * sin(2.0 * Double.pi * 310.0 * dt) * exp(-dt * 62.0)
+                let ring = 0.32 * sin(2.0 * Double.pi * 1460.0 * dt)
+                let body = impact + ring + 0.14 * sin(2.0 * Double.pi * 2380.0 * dt)
                 let click = 0.45 * sin(2.0 * Double.pi * 680.0 * dt) * exp(-dt * 75.0)
                 let attack = min(1.0, dt / 0.003)
                 out[i] += (body + click) * decay * attack * 0.85
@@ -493,7 +495,7 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         let count = Int(sampleRate * duration)
         var out = [Double](repeating: 0.0, count: count)
         var seed: UInt32 = 9876543
-        let bites = [0.02, 0.15, 0.28]
+        let bites = [0.018, 0.047, 0.193, 0.254]
         for b in bites {
             var bp1 = 0.0
             var bp2 = 0.0
@@ -502,14 +504,14 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
                 if dt < 0 || dt > 0.10 { continue }
                 seed = seed &* 1664525 &+ 1013904223
                 let wn = Double(Int32(bitPattern: seed)) / 2147483648.0
-                let grain = 0.5 + 0.5 * sin(2.0 * Double.pi * 115.0 * dt)
+                let grain = 0.40 + 0.60 * abs(wn)
                 let env = min(1.0, dt / 0.004) * exp(-dt * 32.0) * grain
                 let freq = 1900.0 - 700.0 * (dt / 0.10)
                 let r = exp(-Double.pi * 750.0 / sampleRate)
                 let c = 2.0 * r * cos(2.0 * Double.pi * freq / sampleRate)
                 let y = (1.0 - r) * wn + c * bp1 - (r * r) * bp2
                 bp2 = bp1; bp1 = y
-                let pop = 0.35 * sin(2.0 * Double.pi * (340.0 + 260.0 * dt / 0.10) * dt) * exp(-dt * 38.0)
+                let pop = 0.12 * sin(2.0 * Double.pi * (340.0 + 260.0 * dt / 0.10) * dt) * exp(-dt * 38.0)
                 out[i] += (y * 2.2 * env + pop) * 0.78
             }
         }
@@ -716,16 +718,16 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         let duration = 0.40
         let count = Int(sampleRate * duration)
         var out = [Double](repeating: 0.0, count: count)
-        let pops: [(Double, Double)] = [(0.01, 480.0), (0.12, 620.0), (0.23, 820.0)]
+        let pops: [(Double, Double)] = [(0.012, 670.0), (0.055, 1120.0), (0.181, 510.0), (0.233, 850.0), (0.272, 1280.0)]
         for (start, fStart) in pops {
             var phase = 0.0
             for i in 0..<count {
                 let dt = Double(i) / sampleRate - start
                 if dt < 0 || dt > 0.11 { continue }
                 let u = dt / 0.11
-                let freq = fStart * (1.0 + 1.35 * u * u)
+                let freq = fStart * (1.0 + 0.28 * u)
                 phase += 2.0 * Double.pi * freq / sampleRate
-                let env = smoothEnvelope(u: u, attack: 0.15, release: 0.35)
+                let env = min(1.0, dt / 0.002) * exp(-dt * fStart * 0.075)
                 out[i] += sin(phase) * env * 0.68
             }
         }

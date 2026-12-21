@@ -221,6 +221,7 @@ private final class WatchVoiceRecorder: NSObject {
 private final class WatchMotionSensorManager {
     private let motionManager = CMMotionManager()
     private var isRunning: Bool = false
+    private var needsBaseline = true
     private var gravX: Double = 0.0
     private var gravY: Double = 0.0
     private var gravZ: Double = -1.0
@@ -230,9 +231,16 @@ private final class WatchMotionSensorManager {
     ) {
         guard !isRunning, motionManager.isAccelerometerAvailable else { return }
         isRunning = true
+        needsBaseline = true
         motionManager.accelerometerUpdateInterval = 0.20 // 5 Hz battery-saver rate
         motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
             guard let self = self, let a = data?.acceleration else { return }
+            if self.needsBaseline {
+                self.gravX = a.x
+                self.gravY = a.y
+                self.gravZ = a.z
+                self.needsBaseline = false
+            }
             let alpha = 0.78
             self.gravX = alpha * self.gravX + (1.0 - alpha) * a.x
             self.gravY = alpha * self.gravY + (1.0 - alpha) * a.y
@@ -478,6 +486,7 @@ public final class WatchGameViewModel: ObservableObject {
 
     public func stopMotionSensors() {
         motionManager.stop()
+        motionClassifier = WatchMotionClassifier()
         blowDetector.stop()
         tiltOffsetX = 0.0
     }
@@ -495,6 +504,9 @@ public final class WatchGameViewModel: ObservableObject {
         if !petState.isSleeping && requestedTouchZone == nil {
             let targetTilt = CGFloat(max(-14.0, min(14.0, aligned.horizontal * 16.0)))
             tiltOffsetX = tiltOffsetX * 0.7 + targetTilt * 0.3
+            if abs(aligned.horizontal) > 0.40 && fingerTrailOffset == nil {
+                gazeDirection = aligned.horizontal > 0 ? 1 : -1
+            }
         } else {
             tiltOffsetX = 0.0
         }
@@ -1100,6 +1112,7 @@ public final class WatchGameViewModel: ObservableObject {
     ) {
         switch MultiTapResolver.resolve(tapCount: tapCount) {
         case .startAIVoiceAgent:
+            guard voicePhase == .idle, !isSendingAI else { return }
             if isFeedingMode {
                 cancelSpoonFeeding()
             }
@@ -1113,10 +1126,6 @@ public final class WatchGameViewModel: ObservableObject {
                 startMotionSensors()
             }
             onResetMenuToPet()
-            if voicePhase != .idle {
-                voiceRecorder.stopNow()
-                voicePhase = .idle
-            }
             startInPlaceVoiceQuestion()
 
         case .toggleSleep:
@@ -1521,7 +1530,7 @@ public final class WatchGameViewModel: ObservableObject {
 
     public func sendUserMessage(_ rawText: String) {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isSendingAI else { return }
+        guard !trimmed.isEmpty, !isSendingAI, voicePhase == .idle else { return }
 
         idleTicksSinceInteraction = 0
         var updated = petState
@@ -1664,6 +1673,7 @@ public final class WatchGameViewModel: ObservableObject {
     /// 2) Records Watch microphone in-place with glowing violet listening aura (auto-stops on silence)
     /// 3) Sends audio directly to Gemini multimodal API over Wi-Fi and speaks the answer aloud!
     public func startInPlaceVoiceQuestion() {
+        guard !isSendingAI else { return }
         blowDetector.stop()
         guard voicePhase == .idle else {
             if voicePhase == .listening {
