@@ -86,6 +86,10 @@ public enum KawaiiIconKind: String, Hashable {
     case gear
     case poop
     case miniHeart
+    case flower
+    case butterfly
+    case cupcake
+    case spoon
 }
 
 public enum KawaiiArtworkRenderer {
@@ -269,6 +273,31 @@ public enum KawaiiArtworkRenderer {
         drawArc(ctx, cx: cx + 2.9, cy: cy + 0.6, rx: 3.0, ry: 2.4, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.1)
     }
 
+    /// Cute scrunched '> <' eyes for the sneeze animation!
+    private static func drawSneezeEyes(_ ctx: CGContext, leftX: CGFloat, rightX: CGFloat, cy: CGFloat) {
+        ctx.setStrokeColor(colOutline)
+        ctx.setLineWidth(2.6)
+        // Left '>' eye
+        ctx.move(to: CGPoint(x: leftX - 4.2, y: cy - 3.6))
+        ctx.addLine(to: CGPoint(x: leftX + 3.2, y: cy))
+        ctx.addLine(to: CGPoint(x: leftX - 4.2, y: cy + 3.6))
+        // Right '<' eye
+        ctx.move(to: CGPoint(x: rightX + 4.2, y: cy - 3.6))
+        ctx.addLine(to: CGPoint(x: rightX - 3.2, y: cy))
+        ctx.addLine(to: CGPoint(x: rightX + 4.2, y: cy + 3.6))
+        ctx.strokePath()
+    }
+
+    /// Cute swirling dizzy '@ @' eyes when shaken!
+    private static func drawDizzyEyes(_ ctx: CGContext, leftX: CGFloat, rightX: CGFloat, cy: CGFloat, frame: Int) {
+        let shift: CGFloat = (frame == 0) ? 0.0 : 18.0
+        for ex in [leftX, rightX] {
+            drawEllipse(ctx, cx: ex, cy: cy, rx: 5.8, ry: 5.8, fill: colWhite, stroke: colOutline, lineWidth: 2.1)
+            drawArc(ctx, cx: ex, cy: cy, rx: 3.3, ry: 3.3, startDeg: shift, endDeg: 250.0 + shift, stroke: colOutline, lineWidth: 1.9)
+            drawEllipse(ctx, cx: ex, cy: cy, rx: 1.4, ry: 1.4, fill: colOutline)
+        }
+    }
+
     public static func bunnyImage(
         species: PetSpecies = .bunny,
         stage: PetStage,
@@ -290,7 +319,11 @@ public enum KawaiiArtworkRenderer {
         guard let ctx = makeCanvas(pxSize: 48) else { return nil }
 
         let isSleep = (animation == .sleeping || mood == .sleepy || mood == .hibernating)
-        let isHappy = (animation == .petting || animation == .sendingHearts || animation == .bathing)
+        let isScratchLeft = (animation == .scratchLeftEar)
+        let isScratchRight = (animation == .scratchRightEar)
+        let isSneeze = (animation == .sneezing)
+        let isDizzy = (animation == .dizzy)
+        let isHappy = (animation == .petting || animation == .sendingHearts || animation == .bathing || isScratchLeft || isScratchRight)
         let isHug = (animation == .hugging)
         let isKnock = (animation == .knocking)
         let isEat = (animation == .eating)
@@ -310,6 +343,9 @@ public enum KawaiiArtworkRenderer {
                     isKnock: isKnock,
                     isEat: isEat,
                     isBlink: isBlink,
+                    isSneeze: isSneeze,
+                    isDizzy: isDizzy,
+                    tiltDeg: isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0)),
                     frame: f
                 )
             }
@@ -325,16 +361,25 @@ public enum KawaiiArtworkRenderer {
                     isKnock: isKnock,
                     isEat: isEat,
                     isBlink: isBlink,
+                    isSneeze: isSneeze,
+                    isDizzy: isDizzy,
+                    tiltDeg: isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0)),
                     frame: f
                 )
             }
         } else if isSleep {
             drawSleepingBunny(ctx, frame: f)
         } else {
-            // Subtle frame-1 living ear/body motion
+            // Subtle frame-1 living ear/body motion + joyful ear-scratch tilt or sneeze/dizzy motion
             let frameEarDelta: CGFloat = (f == 1) ? 3.5 : 0.0
-            let frameBodyShiftY: CGFloat = (f == 1) ? 1.2 : 0.0
+            let frameBodyShiftY: CGFloat = isSneeze ? (f == 0 ? -2.0 : 2.5) : ((f == 1) ? 1.2 : 0.0)
+            let tiltDeg: CGFloat = isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0))
             ctx.saveGState()
+            if tiltDeg != 0.0 {
+                ctx.translateBy(x: 50, y: 58)
+                ctx.rotate(by: tiltDeg * CGFloat.pi / 180.0)
+                ctx.translateBy(x: -50, y: -58)
+            }
             ctx.translateBy(x: 0, y: frameBodyShiftY)
 
             // 1. Fluffy round pom-pom tail (lower-right behind torso)
@@ -383,7 +428,11 @@ public enum KawaiiArtworkRenderer {
             drawEllipse(ctx, cx: 50.0, cy: 64.5, rx: 19.5, ry: 5.2, fill: colShade)
 
             // 7. Eyes!
-            if isHappy || isHug || isEat {
+            if isDizzy {
+                drawDizzyEyes(ctx, leftX: 36.5, rightX: 63.5, cy: 50.0, frame: f)
+            } else if isSneeze {
+                drawSneezeEyes(ctx, leftX: 36.5, rightX: 63.5, cy: 50.5)
+            } else if isHappy || isHug || isEat {
                 // Joyful curved '^ ^' arches
                 drawArc(ctx, cx: 36.0, cy: 51.0, rx: 5.8, ry: 5.0, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
                 drawArc(ctx, cx: 64.0, cy: 51.0, rx: 5.8, ry: 5.0, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
@@ -402,13 +451,17 @@ public enum KawaiiArtworkRenderer {
             }
 
             // 8. Velvety rosy oval cheeks
-            let blushRX: CGFloat = (isHappy || isHug) ? 5.8 : 5.0
+            let blushRX: CGFloat = (isHappy || isHug || isSneeze) ? 6.0 : 5.0
             drawEllipse(ctx, cx: 27.2, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
             drawEllipse(ctx, cx: 72.8, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
 
-            // 9. Cute pink button nose + curved 'w' smile
-            drawEllipse(ctx, cx: 50.0, cy: 54.8, rx: 1.9, ry: 1.3, fill: colNosePink)
-            drawWMouth(ctx, cx: 50.0, cy: 57.0, openHappy: (isHug || isEat || isKnock))
+            // 9. Cute pink button nose + curved 'w' smile (or cute 'o' sneeze mouth!)
+            drawEllipse(ctx, cx: 50.0, cy: isSneeze ? 53.6 : 54.8, rx: isSneeze ? 2.4 : 1.9, ry: isSneeze ? 1.7 : 1.3, fill: colNosePink)
+            if isSneeze {
+                drawEllipse(ctx, cx: 50.0, cy: 59.5, rx: 3.6, ry: 4.0, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
+            } else {
+                drawWMouth(ctx, cx: 50.0, cy: 57.0, openHappy: (isHug || isEat || isKnock))
+            }
 
             // 10. Active animation prop (heart on hug, apple on eat)
             if isHug {
@@ -488,10 +541,18 @@ public enum KawaiiArtworkRenderer {
         isKnock: Bool,
         isEat: Bool,
         isBlink: Bool,
+        isSneeze: Bool,
+        isDizzy: Bool,
+        tiltDeg: CGFloat,
         frame: Int
     ) {
-        let shiftY: CGFloat = (frame == 1) ? 1.2 : 0.0
+        let shiftY: CGFloat = isSneeze ? (frame == 0 ? -2.0 : 2.5) : ((frame == 1) ? 1.2 : 0.0)
         ctx.saveGState()
+        if tiltDeg != 0.0 {
+            ctx.translateBy(x: 50, y: 58)
+            ctx.rotate(by: tiltDeg * CGFloat.pi / 180.0)
+            ctx.translateBy(x: -50, y: -58)
+        }
         ctx.translateBy(x: 0, y: shiftY)
 
         // 1. Cute tiny mint tail peeking lower-right
@@ -543,7 +604,11 @@ public enum KawaiiArtworkRenderer {
         drawEllipse(ctx, cx: 42.0, cy: 31.5, rx: 4.5, ry: 2.4, fill: colWhite)
 
         // 7. Glossy kawaii anime eyes
-        if isHappy || isHug || isEat {
+        if isDizzy {
+            drawDizzyEyes(ctx, leftX: 37.5, rightX: 62.5, cy: 44.5, frame: frame)
+        } else if isSneeze {
+            drawSneezeEyes(ctx, leftX: 37.5, rightX: 62.5, cy: 45.0)
+        } else if isHappy || isHug || isEat {
             drawArc(ctx, cx: 37.0, cy: 45.0, rx: 5.4, ry: 4.5, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
             drawArc(ctx, cx: 63.0, cy: 45.0, rx: 5.4, ry: 4.5, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
         } else if isBlink {
@@ -558,11 +623,15 @@ public enum KawaiiArtworkRenderer {
             }
         }
 
-        // 8. Rosy cheeks & cute 'w' turtle smile
-        let blushRX: CGFloat = (isHappy || isHug) ? 5.4 : 4.6
+        // 8. Rosy cheeks & cute 'w' turtle smile (or sneeze 'o' mouth)
+        let blushRX: CGFloat = (isHappy || isHug || isSneeze) ? 5.6 : 4.6
         drawEllipse(ctx, cx: 28.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
         drawEllipse(ctx, cx: 71.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
-        drawWMouth(ctx, cx: 50.0, cy: 50.8, openHappy: (isHug || isEat || isKnock))
+        if isSneeze {
+            drawEllipse(ctx, cx: 50.0, cy: 53.0, rx: 3.5, ry: 3.8, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
+        } else {
+            drawWMouth(ctx, cx: 50.0, cy: 50.8, openHappy: (isHug || isEat || isKnock))
+        }
 
         // 9. Active prop (heart on hug, apple on eat)
         if isHug {
@@ -670,11 +739,19 @@ public enum KawaiiArtworkRenderer {
         isKnock: Bool,
         isEat: Bool,
         isBlink: Bool,
+        isSneeze: Bool,
+        isDizzy: Bool,
+        tiltDeg: CGFloat,
         frame: Int
     ) {
-        let shiftY: CGFloat = (frame == 1) ? 1.2 : 0.0
+        let shiftY: CGFloat = isSneeze ? (frame == 0 ? -2.0 : 2.5) : ((frame == 1) ? 1.2 : 0.0)
         let tailSwish: CGFloat = (frame == 1) ? -8.0 : 0.0
         ctx.saveGState()
+        if tiltDeg != 0.0 {
+            ctx.translateBy(x: 50, y: 58)
+            ctx.rotate(by: tiltDeg * CGFloat.pi / 180.0)
+            ctx.translateBy(x: -50, y: -58)
+        }
         ctx.translateBy(x: 0, y: shiftY)
 
         // 1. Continuous curved white kitty tail swishing on right
@@ -722,7 +799,11 @@ public enum KawaiiArtworkRenderer {
         drawEllipse(ctx, cx: 50.0, cy: 60.0, rx: 19.0, ry: 4.8, fill: colKittyShade)
 
         // 7. Glossy kawaii anime eyes
-        if isHappy || isHug || isEat {
+        if isDizzy {
+            drawDizzyEyes(ctx, leftX: 36.8, rightX: 63.2, cy: 46.0, frame: frame)
+        } else if isSneeze {
+            drawSneezeEyes(ctx, leftX: 36.8, rightX: 63.2, cy: 46.5)
+        } else if isHappy || isHug || isEat {
             drawArc(ctx, cx: 36.5, cy: 46.5, rx: 5.6, ry: 4.6, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
             drawArc(ctx, cx: 63.5, cy: 46.5, rx: 5.6, ry: 4.6, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
         } else if isBlink {
@@ -737,12 +818,16 @@ public enum KawaiiArtworkRenderer {
             }
         }
 
-        // 8. Rosy cheeks + coral nose + cute 'w' kitty smile
-        let blushRX: CGFloat = (isHappy || isHug) ? 5.6 : 4.8
+        // 8. Rosy cheeks + coral nose + cute 'w' kitty smile (or sneeze 'o' mouth)
+        let blushRX: CGFloat = (isHappy || isHug || isSneeze) ? 5.8 : 4.8
         drawEllipse(ctx, cx: 27.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
         drawEllipse(ctx, cx: 72.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
-        drawEllipse(ctx, cx: 50.0, cy: 51.0, rx: 1.9, ry: 1.3, fill: colNosePink)
-        drawWMouth(ctx, cx: 50.0, cy: 53.2, openHappy: (isHug || isEat || isKnock))
+        drawEllipse(ctx, cx: 50.0, cy: isSneeze ? 49.8 : 51.0, rx: isSneeze ? 2.4 : 1.9, ry: isSneeze ? 1.7 : 1.3, fill: colNosePink)
+        if isSneeze {
+            drawEllipse(ctx, cx: 50.0, cy: 55.6, rx: 3.6, ry: 4.0, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
+        } else {
+            drawWMouth(ctx, cx: 50.0, cy: 53.2, openHappy: (isHug || isEat || isKnock))
+        }
 
         // 9. Active prop (heart on hug, apple on eat)
         if isHug {
@@ -920,6 +1005,49 @@ public enum KawaiiArtworkRenderer {
             drawEllipse(ctx, cx: 50, cy: 36, rx: 12, ry: 10, fill: colPoop, stroke: colOutline, lineWidth: 4.0)
             drawEllipse(ctx, cx: 43, cy: 51, rx: 3.5, ry: 3.5, fill: colWhite)
             drawEllipse(ctx, cx: 57, cy: 51, rx: 3.5, ry: 3.5, fill: colWhite)
+
+        case .flower:
+            // Pastel lavender-pink blossom with sunny golden center (for Memory game!)
+            for i in 0..<5 {
+                let ang = (-90.0 + Double(i) * 72.0) * Double.pi / 180.0
+                let px = 50.0 + CGFloat(24.0 * cos(ang))
+                let py = 50.0 + CGFloat(24.0 * sin(ang))
+                drawEllipse(ctx, cx: px, cy: py, rx: 16, ry: 16, fill: colIconMic)
+            }
+            drawEllipse(ctx, cx: 50, cy: 50, rx: 15, ry: 15, fill: colIconStar)
+            drawEllipse(ctx, cx: 45, cy: 45, rx: 4, ry: 4, fill: colWhite)
+
+        case .butterfly:
+            // Sky-blue & rose pastel butterfly (for Memory game!)
+            drawRotatedEllipse(ctx, cx: 30, cy: 40, rx: 20, ry: 16, angleDeg: -22, fill: colIconBubble)
+            drawRotatedEllipse(ctx, cx: 70, cy: 40, rx: 20, ry: 16, angleDeg: 22, fill: colIconBubble)
+            drawRotatedEllipse(ctx, cx: 34, cy: 65, rx: 15, ry: 12, angleDeg: 18, fill: colIconHeart)
+            drawRotatedEllipse(ctx, cx: 66, cy: 65, rx: 15, ry: 12, angleDeg: -18, fill: colIconHeart)
+            drawEllipse(ctx, cx: 50, cy: 52, rx: 6, ry: 22, fill: colOutline)
+            drawEllipse(ctx, cx: 28, cy: 38, rx: 6, ry: 5, fill: colWhite)
+            drawEllipse(ctx, cx: 72, cy: 38, rx: 6, ry: 5, fill: colWhite)
+
+        case .cupcake:
+            // Strawberry cream cupcake with red cherry on top (for Memory game!)
+            drawPoly(ctx, points: [(25, 56), (75, 56), (66, 86), (34, 86)], fill: colIconStar)
+            drawEllipse(ctx, cx: 35, cy: 52, rx: 16, ry: 14, fill: colHeartLite)
+            drawEllipse(ctx, cx: 65, cy: 52, rx: 16, ry: 14, fill: colHeartLite)
+            drawEllipse(ctx, cx: 50, cy: 44, rx: 20, ry: 16, fill: colIconHeart)
+            drawEllipse(ctx, cx: 50, cy: 25, rx: 9, ry: 9, fill: colIconApple)
+            drawEllipse(ctx, cx: 47, cy: 22, rx: 3, ry: 3, fill: colWhite)
+
+        case .spoon:
+            // Cute pastel silver spoon holding yummy pink strawberry scoop (for Interactive Spoon Feeding!)
+            ctx.setStrokeColor(colIconGear)
+            ctx.setLineWidth(11.0)
+            ctx.move(to: CGPoint(x: 42, y: 54))
+            ctx.addLine(to: CGPoint(x: 86, y: 74))
+            ctx.strokePath()
+            // Spoon bowl (left side, aimed toward pet mouth!)
+            drawRotatedEllipse(ctx, cx: 30, cy: 48, rx: 20, ry: 13, angleDeg: 22, fill: colWhite, stroke: colIconGear, lineWidth: 4.5)
+            // Yummy strawberry-cream food scoop on the spoon!
+            drawEllipse(ctx, cx: 27, cy: 40, rx: 14, ry: 11, fill: colIconHeart)
+            drawEllipse(ctx, cx: 23, cy: 36, rx: 5, ry: 3.5, fill: colHeartLite)
         }
 
         guard let img = ctx.makeImage() else { return nil }

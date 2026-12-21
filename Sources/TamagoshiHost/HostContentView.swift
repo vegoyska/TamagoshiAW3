@@ -4,9 +4,9 @@ struct HostContentView: View {
     @ObservedObject private var syncManager = WatchSyncManager.shared
     @State private var config: AIConfig = {
         var c = PetPersistence.loadConfig()
-        let v17Key = "tamagoshi_v17_force_landscapeLeft"
-        if !UserDefaults.standard.bool(forKey: v17Key) {
-            UserDefaults.standard.set(true, forKey: v17Key)
+        let v18Key = "tamagoshi_v18_force_landscapeLeft"
+        if !UserDefaults.standard.bool(forKey: v18Key) {
+            UserDefaults.standard.set(true, forKey: v18Key)
             c.orientationMode = .landscapeLeft
             PetPersistence.saveConfig(c)
         }

@@ -1,7 +1,7 @@
 import Foundation
 import AVFoundation
 
-/// Synthesized cute animal & cartoon sound effects for Apple Watch Series 3 speaker.
+/// Synthesized realistic animal & cartoon emotion sound effects for Apple Watch Series 3 speaker.
 public enum KawaiiSoundEffect: String {
     case kittyMeow
     case kittyPurr
@@ -12,6 +12,13 @@ public enum KawaiiSoundEffect: String {
     case bubbles
     case lullaby
     case wakeChime
+    case sneeze
+    case giggle
+    case earBliss
+    case cardFlip
+    case cardMatch
+    case cardMismatch
+    case balloonPop
 }
 
 /// Realistic synthesized animal/cartoon sound effects + natural warm Polish voice (Kicia Kocia style)
@@ -161,10 +168,15 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: work)
     }
 
+    /// Delegates to TamagoshiAIClient.sanitizeForPolishTTS so live AI replies never spell out "Mrrr"/"Zzz"/"Hihi".
+    public static func sanitizeForPolishTTS(_ text: String) -> String {
+        return TamagoshiAIClient.sanitizeForPolishTTS(text)
+    }
+
     /// Speaks Polish text in a warm, natural, gentle storybook tone (avoiding harsh robotic high pitch).
     public func speak(_ text: String, enabled: Bool) {
         guard enabled else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.sanitizeForPolishTTS(text)
         guard !trimmed.isEmpty else { return }
 
         configureAudioSession()
@@ -205,15 +217,22 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
 
         let samples: [Double]
         switch effect {
-        case .kittyMeow:  samples = synthKittyMeow()
-        case .kittyPurr:  samples = synthKittyPurr()
-        case .bunnyChirp: samples = synthBunnyChirp()
-        case .turtleBoop: samples = synthTurtleBoop()
-        case .glassKnock: samples = synthGlassKnock()
-        case .munch:      samples = synthMunch()
-        case .bubbles:    samples = synthBubbles()
-        case .lullaby:    samples = synthLullaby()
-        case .wakeChime:  samples = synthWakeChime()
+        case .kittyMeow:    samples = synthKittyMeow()
+        case .kittyPurr:    samples = synthKittyPurr()
+        case .bunnyChirp:   samples = synthBunnyChirp()
+        case .turtleBoop:   samples = synthTurtleBoop()
+        case .glassKnock:   samples = synthGlassKnock()
+        case .munch:        samples = synthMunch()
+        case .bubbles:      samples = synthBubbles()
+        case .lullaby:      samples = synthLullaby()
+        case .wakeChime:    samples = synthWakeChime()
+        case .sneeze:       samples = synthSneeze()
+        case .giggle:       samples = synthGiggle()
+        case .earBliss:     samples = synthEarBliss()
+        case .cardFlip:     samples = synthCardFlip()
+        case .cardMatch:    samples = synthCardMatch()
+        case .cardMismatch: samples = synthCardMismatch()
+        case .balloonPop:   samples = synthBalloonPop()
         }
 
         let wav = encodeWAV(samples: samples, sampleRate: Int(sampleRate))
@@ -292,23 +311,30 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
         return out
     }
 
-    /// Cozy soft kitten purr ("Mrrr~") blended with a sweet twinkling love chime.
+    /// Authentic cozy soft cat purring (26 Hz respiratory motor over warm low-passed rumble — zero electronic beep!).
     private func synthKittyPurr() -> [Double] {
-        let duration = 0.48
+        let duration = 0.78
         let count = Int(sampleRate * duration)
         var out = [Double](repeating: 0.0, count: count)
+        var seed: UInt32 = 777123
+        var lp1 = 0.0
+        var lp2 = 0.0
         for i in 0..<count {
             let t = Double(i) / sampleRate
             let u = t / duration
-            // Soft 26 Hz purr modulation over warm low-mid fundamental
-            let purrMod = 0.55 + 0.45 * sin(2.0 * Double.pi * 26.0 * t)
-            let purr = (0.55 * sin(2.0 * Double.pi * 165.0 * t) + 0.30 * sin(2.0 * Double.pi * 330.0 * t)) * purrMod
-            // Sweet rising sparkle chime (E6 -> G#6)
-            let chimeFreq = (u < 0.45) ? 1318.5 : 1661.2
-            let chimeEnv = (u < 0.45) ? exp(-t * 9.0) : exp(-(t - 0.21) * 9.0)
-            let chime = 0.26 * sin(2.0 * Double.pi * chimeFreq * t) * chimeEnv
-            let env = smoothEnvelope(u: u, attack: 0.08, release: 0.22)
-            out[i] = (purr * 0.58 + chime) * env * 0.82
+            let breathEnv = 0.65 + 0.35 * sin(2.0 * Double.pi * 1.45 * t)
+            let rawMod = 0.5 + 0.5 * sin(2.0 * Double.pi * 26.5 * t)
+            let purrMod = 0.42 + 0.58 * pow(rawMod, 1.6)
+            seed = seed &* 1664525 &+ 1013904223
+            let wn = Double(Int32(bitPattern: seed)) / 2147483648.0
+            lp1 = 0.90 * lp1 + 0.10 * wn
+            lp2 = 0.88 * lp2 + 0.12 * lp1
+            let throat = 0.42 * sin(2.0 * Double.pi * 135.0 * t)
+                + 0.34 * sin(2.0 * Double.pi * 270.0 * t)
+                + 0.18 * sin(2.0 * Double.pi * 405.0 * t)
+                + 0.55 * lp2 * 3.2
+            let env = smoothEnvelope(u: u, attack: 0.10, release: 0.18)
+            out[i] = throat * purrMod * breathEnv * env * 0.72
         }
         return out
     }
@@ -366,15 +392,202 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
         return out
     }
 
-    /// Cute crispy nibbling ("chrup-chrup!") + happy chime.
+    /// Real crispy juicy nibbling / spoon crunch-crunch + cute pop (for interactive spoon feeding!).
     private func synthMunch() -> [Double] {
-        let notes: [(Double, Double, Double)] = [
-            (0.00, 0.08, 440.0),
-            (0.09, 0.08, 587.3),
-            (0.18, 0.08, 659.3),
-            (0.27, 0.14, 880.0)
+        let duration = 0.44
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        var seed: UInt32 = 9876543
+        let bites = [0.02, 0.15, 0.28]
+        for b in bites {
+            var bp1 = 0.0
+            var bp2 = 0.0
+            for i in 0..<count {
+                let dt = Double(i) / sampleRate - b
+                if dt < 0 || dt > 0.10 { continue }
+                seed = seed &* 1664525 &+ 1013904223
+                let wn = Double(Int32(bitPattern: seed)) / 2147483648.0
+                let grain = 0.5 + 0.5 * sin(2.0 * Double.pi * 115.0 * dt)
+                let env = min(1.0, dt / 0.004) * exp(-dt * 32.0) * grain
+                let freq = 1900.0 - 700.0 * (dt / 0.10)
+                let r = exp(-Double.pi * 750.0 / sampleRate)
+                let c = 2.0 * r * cos(2.0 * Double.pi * freq / sampleRate)
+                let y = (1.0 - r) * wn + c * bp1 - (r * r) * bp2
+                bp2 = bp1; bp1 = y
+                let pop = 0.35 * sin(2.0 * Double.pi * (340.0 + 260.0 * dt / 0.10) * dt) * exp(-dt * 38.0)
+                out[i] += (y * 2.2 * env + pop) * 0.78
+            }
+        }
+        return out
+    }
+
+    /// Adorable realistic little creature sneeze (soft breathy inhale -> tiny pause -> airy sneeze burst + cute squeak!).
+    private func synthSneeze() -> [Double] {
+        let duration = 0.68
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        var seed: UInt32 = 424242
+        var lp1 = 0.0
+        var bp1 = 0.0
+        var bp2 = 0.0
+        var squeakPhase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / sampleRate
+            seed = seed &* 1664525 &+ 1013904223
+            let wn = Double(Int32(bitPattern: seed)) / 2147483648.0
+            if t < 0.22 {
+                // Soft rising breathy inhale
+                let u = t / 0.22
+                let env = pow(sin(u * Double.pi), 1.2) * 0.28
+                let freq = 1300.0 + 900.0 * u
+                let r = exp(-Double.pi * 450.0 / sampleRate)
+                let c = 2.0 * r * cos(2.0 * Double.pi * freq / sampleRate)
+                let y = (1.0 - r) * wn + c * bp1 - (r * r) * bp2
+                bp2 = bp1; bp1 = y
+                out[i] = y * env * 2.2
+            } else if t < 0.27 {
+                // Tiny comedic anticipation pause
+                bp1 *= 0.9
+                bp2 *= 0.9
+                out[i] = 0.0
+            } else {
+                // Explosive cute sneeze burst + tiny adorable squeak
+                let dt = t - 0.27
+                let u = dt / (duration - 0.27)
+                let attack = min(1.0, dt / 0.008)
+                let decay = exp(-dt * 9.5)
+                let freq = 3000.0 - 1400.0 * min(1.0, dt / 0.25)
+                let r = exp(-Double.pi * 900.0 / sampleRate)
+                let c = 2.0 * r * cos(2.0 * Double.pi * freq / sampleRate)
+                let y = (1.0 - r) * wn + c * bp1 - (r * r) * bp2
+                bp2 = bp1; bp1 = y
+                let sqEnv = exp(-dt * 22.0) * attack
+                let sqFreq = 1080.0 - 480.0 * min(1.0, dt / 0.14)
+                squeakPhase += 2.0 * Double.pi * sqFreq / sampleRate
+                let squeak = (0.65 * sin(squeakPhase) + 0.25 * sin(2.0 * squeakPhase)) * sqEnv * 0.42
+                let plosive = wn * exp(-dt * 55.0) * 0.45
+                lp1 = 0.72 * lp1 + 0.28 * (y * 2.4 + plosive)
+                out[i] = (lp1 * attack * decay * 0.85 + squeak) * (1.0 - 0.2 * u)
+            }
+        }
+        return out
+    }
+
+    /// Playful 4-bounce airy happy giggle (authentic emotion sound, NEVER spoken "Hihi"!).
+    private func synthGiggle() -> [Double] {
+        let duration = 0.54
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        var seed: UInt32 = 999321
+        let bounces: [(Double, Double, Double, Double)] = [
+            (0.00, 0.11, 660.0, 920.0),
+            (0.12, 0.11, 740.0, 1020.0),
+            (0.24, 0.11, 800.0, 1080.0),
+            (0.36, 0.14, 720.0, 960.0)
         ]
-        return synthBellSequence(notes: notes, totalDuration: 0.42)
+        for (start, bdur, f0, f1) in bounces {
+            var phase = 0.0
+            for i in 0..<count {
+                let dt = Double(i) / sampleRate - start
+                if dt < 0 || dt > bdur { continue }
+                let u = dt / bdur
+                let freq = f0 + (f1 - f0) * sin(u * Double.pi * 0.75)
+                phase += 2.0 * Double.pi * freq / sampleRate
+                let env = pow(sin(u * Double.pi), 1.15)
+                seed = seed &* 1664525 &+ 1013904223
+                let breath = (Double(Int32(bitPattern: seed)) / 2147483648.0) * 0.08 * exp(-dt * 24.0)
+                let tone = 0.65 * sin(phase) + 0.25 * sin(2.0 * phase) + 0.10 * sin(3.0 * phase)
+                out[i] += (tone + breath) * env * 0.62
+            }
+        }
+        return out
+    }
+
+    /// Soft happy purr-coo for left/right ear scratching bliss.
+    private func synthEarBliss() -> [Double] {
+        let purr = synthKittyPurr()
+        let count = purr.count
+        var out = purr
+        var phase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / sampleRate
+            if t > 0.18 && t < 0.56 {
+                let u = (t - 0.18) / 0.38
+                let freq = 480.0 + 220.0 * sin(u * Double.pi * 0.7)
+                phase += 2.0 * Double.pi * freq / sampleRate
+                let env = sin(u * Double.pi) * 0.28
+                out[i] += (0.75 * sin(phase) + 0.25 * sin(2.0 * phase)) * env
+            }
+        }
+        return out
+    }
+
+    /// Crisp soft pop when flipping a Memory card.
+    private func synthCardFlip() -> [Double] {
+        let duration = 0.11
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        var phase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / sampleRate
+            let u = t / duration
+            let freq = 420.0 + 420.0 * u
+            phase += 2.0 * Double.pi * freq / sampleRate
+            let env = min(1.0, t / 0.006) * exp(-t * 28.0)
+            out[i] = sin(phase) * env * 0.65
+        }
+        return out
+    }
+
+    /// Sparkling 3-note celesta chord when 2 Memory cards match!
+    private func synthCardMatch() -> [Double] {
+        let notes: [(Double, Double, Double)] = [
+            (0.00, 0.14, 659.25), // E5
+            (0.09, 0.14, 783.99), // G5
+            (0.18, 0.24, 1046.5)  // C6
+        ]
+        return synthBellSequence(notes: notes, totalDuration: 0.44)
+    }
+
+    /// Gentle soft wooden boop when 2 Memory cards don't match yet.
+    private func synthCardMismatch() -> [Double] {
+        let notes: [(Double, Double, Double)] = [
+            (0.00, 0.13, 392.00), // G4
+            (0.11, 0.16, 329.63)  // E4
+        ]
+        return synthBellSequence(notes: notes, totalDuration: 0.30)
+    }
+
+    /// Crisp joyful balloon/bubble-wrap POP sound when tapping floating background hearts!
+    private func synthBalloonPop() -> [Double] {
+        let duration = 0.22
+        let count = Int(sampleRate * duration)
+        var out = [Double](repeating: 0.0, count: count)
+        var seed: UInt32 = 314159
+        var bp1 = 0.0
+        var bp2 = 0.0
+        var phase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / sampleRate
+            seed = seed &* 1664525 &+ 1013904223
+            let wn = Double(Int32(bitPattern: seed)) / 2147483648.0
+            // 1) Crisp 12ms rubber-snap burst (1600 Hz -> 500 Hz)
+            let snapEnv = min(1.0, t / 0.0015) * exp(-t * 95.0)
+            let freq = 1600.0 - 1100.0 * min(1.0, t / 0.03)
+            let r = exp(-Double.pi * 600.0 / sampleRate)
+            let c = 2.0 * r * cos(2.0 * Double.pi * freq / sampleRate)
+            let y = (1.0 - r) * wn + c * bp1 - (r * r) * bp2
+            bp2 = bp1; bp1 = y
+            // 2) Hollow cute balloon-pop pitch drop (420 Hz -> 140 Hz)
+            let popFreq = 420.0 * exp(-t * 28.0) + 120.0
+            phase += 2.0 * Double.pi * popFreq / sampleRate
+            let thump = sin(phase) * exp(-t * 42.0) * 0.65
+            // 3) Tiny fairy sparkle ping right after pop
+            let dt = t - 0.035
+            let sparkle = (dt > 0) ? (sin(2.0 * Double.pi * 1396.9 * dt) * exp(-dt * 26.0) * 0.24) : 0.0
+            out[i] = (y * 2.6 * snapEnv + thump + sparkle) * 0.85
+        }
+        return out
     }
 
     /// Playful rising liquid bath bubbles ("plum-plum-plum!").

@@ -56,8 +56,10 @@ public enum PixelSprites {
         }
 
         switch animation {
-        case .petting, .sendingHearts:
+        case .petting, .sendingHearts, .scratchLeftEar, .scratchRightEar:
             return f == 0 ? bunnyHappy0 : bunnyHappy1
+        case .sneezing, .dizzy:
+            return f == 0 ? bunnyBlink : bunnyKnock0
         case .hugging:
             return f == 0 ? bunnyHug0 : bunnyHug1
         case .eating:

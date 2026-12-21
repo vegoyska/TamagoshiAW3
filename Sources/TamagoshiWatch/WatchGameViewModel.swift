@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import WatchKit
 import AVFoundation
+import CoreMotion
 
 public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
     case pet = 0
@@ -55,6 +56,7 @@ public enum FloatingEffectKind: Equatable {
     case knock
     case sleepZzz
     case stars
+    case sneezePuff
 }
 
 /// Keeps Tamagoshi active in the foreground on Apple Watch Series 3 (watchOS 8)
@@ -214,6 +216,109 @@ private final class WatchVoiceRecorder: NSObject {
     }
 }
 
+/// Ultra-lightweight 8 Hz CoreMotion listener for Shake, Upside-Down, Gentle Cradle Rocking, and subtle Tilt.
+private final class WatchMotionSensorManager {
+    private let motionManager = CMMotionManager()
+    private var isRunning: Bool = false
+
+    func start(
+        onSample: @escaping (Double, Double, Double, Double, Double) -> Void
+    ) {
+        guard !isRunning, motionManager.isDeviceMotionAvailable else { return }
+        isRunning = true
+        motionManager.deviceMotionUpdateInterval = 0.12 // ~8 Hz (low power on Series 3)
+        motionManager.startDeviceMotionUpdates(to: .main) { motion, _ in
+            guard let m = motion else { return }
+            onSample(
+                m.gravity.x,
+                m.gravity.y,
+                m.userAcceleration.x,
+                m.userAcceleration.y,
+                m.userAcceleration.z
+            )
+        }
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        isRunning = false
+        motionManager.stopDeviceMotionUpdates()
+    }
+}
+
+/// Brief 4-second microphone airflow detector for blowing soap bubbles during bath mode!
+private final class WatchBlowDetector {
+    private var recorder: AVAudioRecorder?
+    private var timer: Timer?
+    private var loudTicks: Int = 0
+    private var startedAt: Date = Date()
+    private var onBlow: (() -> Void)?
+
+    func start(duration: TimeInterval = 4.0, onBlow: @escaping () -> Void) {
+        stop()
+        self.onBlow = onBlow
+        let session = AVAudioSession.sharedInstance()
+        guard session.recordPermission == .granted else { return }
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("tamagoshi_blow.m4a")
+            try? FileManager.default.removeItem(at: url)
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 16000.0,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 16000
+            ]
+            let rec = try AVAudioRecorder(url: url, settings: settings)
+            rec.isMeteringEnabled = true
+            guard rec.prepareToRecord(), rec.record() else { return }
+            recorder = rec
+            loudTicks = 0
+            startedAt = Date()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
+                self?.poll(maxDuration: duration)
+            }
+        } catch {
+            stop()
+        }
+    }
+
+    private func poll(maxDuration: TimeInterval) {
+        guard let rec = recorder, rec.isRecording else {
+            stop()
+            return
+        }
+        rec.updateMeters()
+        let power = rec.averagePower(forChannel: 0)
+        if power > -24.0 {
+            loudTicks += 1
+            if loudTicks >= 3 {
+                let cb = onBlow
+                stop()
+                cb?()
+                return
+            }
+        } else {
+            loudTicks = max(0, loudTicks - 1)
+        }
+        if Date().timeIntervalSince(startedAt) >= maxDuration {
+            stop()
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        recorder?.stop()
+        recorder = nil
+        onBlow = nil
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+    }
+}
+
 @MainActor
 public final class WatchGameViewModel: ObservableObject {
     @Published public var petState: PetState
@@ -237,9 +342,25 @@ public final class WatchGameViewModel: ObservableObject {
     @Published public var voicePhase: VoiceInteractionPhase = .idle
     @Published public var micLevel: CGFloat = 0.0
 
+    // Interactive body touch-zone requests ("Podrap mnie po lewym uszku / prawym / nosku / brzuszku!")
+    @Published public var requestedTouchZone: PetTouchZone? = nil
+
+    // Interactive spoon-feeding mode with animated spoon & feeding progress bar!
+    @Published public var isFeedingMode: Bool = false
+    @Published public var feedingProgress: Double = 0.0
+    @Published public var spoonAtMouth: Bool = false
+
+    // Subtle real-time tilt offset from CoreMotion accelerometer
+    @Published public var tiltOffsetX: CGFloat = 0.0
+
     private let syncManager = WatchSyncManager.shared
     private let voiceRecorder = WatchVoiceRecorder()
+    private let motionManager = WatchMotionSensorManager()
+    private let blowDetector = WatchBlowDetector()
+    private var motionClassifier = WatchMotionClassifier()
     private var nextStoryIndex: Int = 0
+    private var nextIdlePromptIndex: Int = 0
+    private var feedingIdleTicks: Int = 0
     private var animTicksRemaining: Int = 0
     private var idleTicksSinceInteraction: Int = 0
     private var walkDirection: CGFloat = 1.0
@@ -254,10 +375,10 @@ public final class WatchGameViewModel: ObservableObject {
         self.petState = loadedState
 
         var loadedConfig = PetPersistence.loadConfig()
-        // One-time v1.7 orientation lock to landscapeLeft (-90 deg = Digital Crown at bottom-right)
-        let v17OrientKey = "tamagoshi_v17_force_landscapeLeft"
-        if !UserDefaults.standard.bool(forKey: v17OrientKey) {
-            UserDefaults.standard.set(true, forKey: v17OrientKey)
+        // One-time v1.8 software 180-deg flip lock to landscapeLeft (-90 deg = Digital Crown at bottom-right!)
+        let v18OrientKey = "tamagoshi_v18_force_landscapeLeft"
+        if !UserDefaults.standard.bool(forKey: v18OrientKey) {
+            UserDefaults.standard.set(true, forKey: v18OrientKey)
             loadedConfig.orientationMode = .landscapeLeft
             PetPersistence.saveConfig(loadedConfig)
         }
@@ -278,6 +399,110 @@ public final class WatchGameViewModel: ObservableObject {
 
     public func ensureStayAwakeSession() {
         WatchKeepAwakeManager.shared.ensureActive()
+        startMotionSensors()
+    }
+
+    public func startMotionSensors() {
+        motionManager.start { [weak self] gx, gy, ax, ay, az in
+            Task { @MainActor in
+                self?.handleMotionSample(gx: gx, gy: gy, ax: ax, ay: ay, az: az)
+            }
+        }
+    }
+
+    public func stopMotionSensors() {
+        motionManager.stop()
+        blowDetector.stop()
+        tiltOffsetX = 0.0
+    }
+
+    private func handleMotionSample(gx: Double, gy: Double, ax: Double, ay: Double, az: Double) {
+        guard !showChatSheet, !showMiniGameSheet, !showSettingsSheet,
+              voicePhase == .idle, !isFeedingMode,
+              !petState.isHibernating else {
+            tiltOffsetX = 0.0
+            return
+        }
+
+        let orient = aiConfig.orientationMode
+        let aligned = WatchMotionClassifier.screenAlignedGravity(gx: gx, gy: gy, orientation: orient)
+        if !petState.isSleeping && requestedTouchZone == nil {
+            let targetTilt = CGFloat(max(-14.0, min(14.0, aligned.horizontal * 16.0)))
+            tiltOffsetX = tiltOffsetX * 0.7 + targetTilt * 0.3
+        } else {
+            tiltOffsetX = 0.0
+        }
+
+        guard let event = motionClassifier.processSample(
+            gx: gx, gy: gy, ax: ax, ay: ay, az: az,
+            orientation: orient,
+            now: Date()
+        ) else {
+            return
+        }
+
+        idleTicksSinceInteraction = 0
+        petOffsetX = 0.0
+        requestedTouchZone = nil
+
+        switch event {
+        case .shake:
+            guard !petState.isSleeping else { return }
+            triggerVisualReaction(.dizzy, effect: .stars, ticks: 7, scale: 1.18)
+            playHaptic("notification")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .giggle,
+                clipName: "voice_motion_shake",
+                fallbackText: "Ojej, ale mną potrząsasz! Aż mi się zakręciło w główce!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.56
+            )
+
+        case .upsideDown:
+            guard !petState.isSleeping else { return }
+            triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 7, scale: 1.16)
+            playHaptic("directionUp")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .giggle,
+                clipName: "voice_motion_upside_down",
+                fallbackText: "Ojej, wiszę do góry nogami! Ale śmiesznie!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.56
+            )
+
+        case .gentleRock:
+            guard !petState.isSleeping, petState.stage != .egg else { return }
+            var updated = petState
+            updated.isSleeping = true
+            petState = updated
+            PetPersistence.saveState(updated)
+            syncManager.pushPetStateToPhone(updated)
+            visualAnimation = .sleeping
+            floatingEffect = .sleepZzz
+            animTicksRemaining = 0
+            petScale = 1.0
+            playHaptic("notification")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .lullaby,
+                clipName: "voice_motion_rock",
+                fallbackText: "Ale przyjemnie mnie kołyszesz. Dobranoc!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.54
+            )
+        }
+    }
+
+    /// Plays a warm tactile 3-beat "lub-dub... lub-dub..." heartbeat via Apple Watch Taptic Engine when hugging!
+    public func playHeartbeatHaptic() {
+        let beats: [Double] = [0.0, 0.68, 1.36]
+        for start in beats {
+            DispatchQueue.main.asyncAfter(deadline: .now() + start) {
+                WKInterfaceDevice.current().play(.click)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + start + 0.15) {
+                WKInterfaceDevice.current().play(.directionUp)
+            }
+        }
     }
 
     private func primaryVoiceEffect(forHug: Bool = false) -> KawaiiSoundEffect {
@@ -296,8 +521,8 @@ public final class WatchGameViewModel: ObservableObject {
 
     private func applyIncomingConfig(_ newConfig: AIConfig) {
         var merged = newConfig
-        // Preserve Watch's current orientation unless user explicitly changed it on phone after v1.7
-        if UserDefaults.standard.bool(forKey: "tamagoshi_v17_force_landscapeLeft")
+        // Preserve Watch's -90 deg software rotation unless explicitly changed after v1.8
+        if UserDefaults.standard.bool(forKey: "tamagoshi_v18_force_landscapeLeft")
             && newConfig.orientationMode == .landscapeRight
             && aiConfig.orientationMode == .landscapeLeft {
             merged.orientationMode = .landscapeLeft
@@ -402,8 +627,10 @@ public final class WatchGameViewModel: ObservableObject {
                 if animTicksRemaining == 5 || animTicksRemaining == 3 {
                     playHaptic("click")
                 }
-            } else if visualAnimation == .hugging || visualAnimation == .petting || visualAnimation == .sendingHearts {
+            } else if visualAnimation == .hugging || visualAnimation == .petting || visualAnimation == .sendingHearts || visualAnimation == .scratchLeftEar || visualAnimation == .scratchRightEar {
                 petBounceY = (animTicksRemaining % 2 == 0) ? -6.0 : 0.0
+            } else if visualAnimation == .sneezing {
+                petBounceY = (animTicksRemaining % 2 == 0) ? -5.0 : 4.0
             } else if visualAnimation == .eating || visualAnimation == .bathing {
                 petBounceY = (animTicksRemaining % 2 == 0) ? -3.0 : 1.0
             }
@@ -417,11 +644,21 @@ public final class WatchGameViewModel: ObservableObject {
             return
         }
 
+        // Auto-exit spoon-feeding mode gently if child pauses for >14s
+        if isFeedingMode {
+            petOffsetX = 0.0
+            feedingIdleTicks += 1
+            if feedingIdleTicks >= 22 {
+                cancelSpoonFeeding()
+            }
+            return
+        }
+
         // Spontaneous cute behavior while idle!
         idleTicksSinceInteraction += 1
 
-        // Gentle walking around the pastel room
-        if petState.stage != .egg && !petState.isHibernating && tickCounter % 2 == 0 {
+        // Gentle walking around the pastel room (stay centered while asking for a specific ear/nose scratch!)
+        if requestedTouchZone == nil && petState.stage != .egg && !petState.isHibernating && tickCounter % 2 == 0 {
             let nextX = petOffsetX + (walkDirection * 5.0)
             if nextX > 22.0 {
                 walkDirection = -1.0
@@ -431,6 +668,8 @@ public final class WatchGameViewModel: ObservableObject {
                 petOffsetX = nextX
             }
             petBounceY = (spriteFrame == 0) ? -2.0 : 0.0
+        } else if requestedTouchZone != nil {
+            petOffsetX = 0.0
         }
 
         // Cute blinking every ~6 seconds
@@ -440,12 +679,22 @@ public final class WatchGameViewModel: ObservableObject {
             visualAnimation = .idle
         }
 
-        // Every ~18 seconds (28 ticks * 0.65s) of idle, spontaneously knock on the glass OR send hearts to the child!
-        if voicePhase == .idle && !petState.isHibernating && !showChatSheet && !showMiniGameSheet && !showSettingsSheet && idleTicksSinceInteraction >= 28 {
+        // Every ~15 seconds (24 ticks * 0.65s) of idle, ask the child for an interactive touch (ear/nose/tummy), knock, or send hearts!
+        if voicePhase == .idle && !petState.isHibernating && !showChatSheet && !showMiniGameSheet && !showSettingsSheet && idleTicksSinceInteraction >= 24 {
             idleTicksSinceInteraction = 0
             petOffsetX = 0.0
-            if Bool.random() {
+            let promptSlot = nextIdlePromptIndex % 6
+            nextIdlePromptIndex += 1
+            switch promptSlot {
+            case 0:
+                askForTouchZone(.leftEar)
+            case 1:
+                askForTouchZone(.nose)
+            case 2:
+                askForTouchZone(.rightEar)
+            case 3:
                 // Run right up to the glass and knock!
+                requestedTouchZone = nil
                 triggerVisualReaction(.knocking, effect: .knock, ticks: 6, scale: 1.28)
                 playHaptic("notification")
                 if aiConfig.ttsEnabled {
@@ -453,13 +702,16 @@ public final class WatchGameViewModel: ObservableObject {
                     SpeechHelper.shared.playEffectAndVoiceClip(
                         .glassKnock,
                         clipName: knockClip,
-                        fallbackText: "Puk, puk! Pobawisz się ze mną?",
+                        fallbackText: "Hej! Jesteś tam? Pobawisz się ze mną?",
                         enabled: true,
-                        delaySeconds: 0.34
+                        delaySeconds: 0.36
                     )
                 }
-            } else {
+            case 4:
+                askForTouchZone(.tummy)
+            default:
                 // Send flying hearts to the 6-year-old!
+                requestedTouchZone = nil
                 triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.16)
                 playHaptic("success")
                 if aiConfig.ttsEnabled {
@@ -468,11 +720,41 @@ public final class WatchGameViewModel: ObservableObject {
                         clipName: "voice_hearts",
                         fallbackText: "Wysyłam Ci wielkie, różowe serduszko!",
                         enabled: true,
-                        delaySeconds: 0.40
+                        delaySeconds: 0.42
                     )
                 }
             }
         }
+    }
+
+    private func askForTouchZone(_ zone: PetTouchZone) {
+        requestedTouchZone = zone
+        petOffsetX = 0.0
+        triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 5, scale: 1.10)
+        playHaptic("directionUp")
+        let clip: String
+        let fallback: String
+        switch zone {
+        case .leftEar:
+            clip = "voice_ask_left_ear"
+            fallback = "Podrap mnie po lewym uszku, proszę!"
+        case .rightEar:
+            clip = "voice_ask_right_ear"
+            fallback = "Podrap mnie po prawym uszku, proszę!"
+        case .nose:
+            clip = "voice_ask_nose"
+            fallback = "Podrap mnie delikatnie po nosku!"
+        case .tummy:
+            clip = "voice_ask_tummy"
+            fallback = "Połaskocz mnie troszkę po brzuszku!"
+        }
+        SpeechHelper.shared.playEffectAndVoiceClip(
+            primaryVoiceEffect(forHug: false),
+            clipName: clip,
+            fallbackText: fallback,
+            enabled: aiConfig.ttsEnabled,
+            delaySeconds: 0.42
+        )
     }
 
     private func triggerVisualReaction(
@@ -505,8 +787,7 @@ public final class WatchGameViewModel: ObservableObject {
         case .pet:
             tapPet()
         case .feed:
-            applyPetAction(.feed)
-            triggerVisualReaction(.eating, effect: .cupcakes, ticks: 6, scale: 1.14)
+            startSpoonFeeding()
         case .story:
             tellFairytaleStory()
         case .chat:
@@ -527,7 +808,23 @@ public final class WatchGameViewModel: ObservableObject {
             }
         case .clean:
             applyPetAction(.clean)
-            triggerVisualReaction(.bathing, effect: .bubbles, ticks: 6, scale: 1.12)
+            triggerVisualReaction(.bathing, effect: .bubbles, ticks: 8, scale: 1.12)
+            // Listen briefly (4s) for child blowing into the Watch mic to explode extra bubbles!
+            blowDetector.start(duration: 4.0) { [weak self] in
+                Task { @MainActor in
+                    guard let self = self, self.voicePhase == .idle else { return }
+                    self.idleTicksSinceInteraction = 0
+                    self.triggerVisualReaction(.bathing, effect: .bubbles, ticks: 8, scale: 1.22)
+                    self.playHaptic("success")
+                    SpeechHelper.shared.playEffectAndVoiceClip(
+                        .bubbles,
+                        clipName: "voice_blow_bubbles",
+                        fallbackText: "Ale super dmuchasz! Bąbelki latają wszędzie!",
+                        enabled: self.aiConfig.ttsEnabled,
+                        delaySeconds: 0.44
+                    )
+                }
+            }
         case .settings:
             showSettingsSheet = true
         }
@@ -537,6 +834,11 @@ public final class WatchGameViewModel: ObservableObject {
     public func handleDoubleTapSleepToggle() {
         idleTicksSinceInteraction = 0
         petOffsetX = 0.0
+        requestedTouchZone = nil
+        if isFeedingMode {
+            cancelSpoonFeeding()
+            return
+        }
         if petState.isHibernating {
             applyPetAction(.revive)
             triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.20)
@@ -589,6 +891,10 @@ public final class WatchGameViewModel: ObservableObject {
     public func tapPet() {
         idleTicksSinceInteraction = 0
         petOffsetX = 0.0
+        if isFeedingMode {
+            tapSpoonFeed()
+            return
+        }
         if voicePhase == .listening {
             // Tapping early stops listening and sends the question immediately!
             playHaptic("click")
@@ -616,6 +922,10 @@ public final class WatchGameViewModel: ObservableObject {
     public func hugPet() {
         idleTicksSinceInteraction = 0
         petOffsetX = 0.0
+        requestedTouchZone = nil
+        if isFeedingMode {
+            cancelSpoonFeeding()
+        }
         if petState.isHibernating {
             applyPetAction(.revive)
             triggerVisualReaction(.hugging, effect: .bigHugHearts, ticks: 8, scale: 1.32)
@@ -624,6 +934,208 @@ public final class WatchGameViewModel: ObservableObject {
         } else {
             applyPetAction(.hug)
             triggerVisualReaction(.hugging, effect: .bigHugHearts, ticks: 8, scale: 1.32)
+            playHeartbeatHaptic()
+        }
+    }
+
+    /// Interactive body touch-zone handler (Left Ear, Right Ear, Nose -> Sneeze!, Tummy).
+    public func touchPetZone(_ zone: PetTouchZone) {
+        idleTicksSinceInteraction = 0
+        petOffsetX = 0.0
+
+        if isFeedingMode {
+            tapSpoonFeed()
+            return
+        }
+        if voicePhase == .listening {
+            playHaptic("click")
+            voiceRecorder.stopNow()
+            return
+        }
+        if voicePhase != .idle {
+            return
+        }
+        if petState.isHibernating {
+            applyPetAction(.revive)
+            triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.20)
+            return
+        }
+        if petState.isSleeping {
+            playHaptic("click")
+            return
+        }
+        if petState.stage == .egg {
+            applyPetAction(.pet)
+            triggerVisualReaction(.petting, effect: .hearts, ticks: 5, scale: 1.16)
+            return
+        }
+
+        let fulfilledRequest = (requestedTouchZone == zone)
+        if fulfilledRequest {
+            requestedTouchZone = nil
+        }
+
+        var updated = petState
+        updated.happiness = min(100.0, updated.happiness + (fulfilledRequest ? 12.0 : 6.0))
+        updated.xp += (fulfilledRequest ? 6 : 3)
+        petState = updated
+        PetPersistence.saveState(updated)
+        syncManager.pushPetStateToPhone(updated)
+
+        switch zone {
+        case .leftEar:
+            triggerVisualReaction(.scratchLeftEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.16)
+            playHaptic("success")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .earBliss,
+                clipName: "voice_thanks_left_ear",
+                fallbackText: "Ale przyjemnie! Bardzo dziękuję za podrapanie po lewym uszku!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.62
+            )
+
+        case .rightEar:
+            triggerVisualReaction(.scratchRightEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.16)
+            playHaptic("success")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .earBliss,
+                clipName: "voice_thanks_right_ear",
+                fallbackText: "Cudownie! Dziękuję, że podrapałaś mnie po prawym uszku!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.62
+            )
+
+        case .nose:
+            // Touching the nose ALWAYS triggers the adorable sneeze animation + real sneeze sound!
+            triggerVisualReaction(.sneezing, effect: .sneezePuff, ticks: 6, scale: 1.22)
+            playHaptic("notification")
+            let sneezeClip = Bool.random() ? "voice_nose_sneeze_1" : "voice_nose_sneeze_2"
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .sneeze,
+                clipName: sneezeClip,
+                fallbackText: "Ojej, ale mnie połaskotałaś w nosek! Ale śmiesznie kichnąłem!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.72
+            )
+
+        case .tummy:
+            triggerVisualReaction(.petting, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.18)
+            playHaptic("success")
+            SpeechHelper.shared.playEffectAndVoiceClip(
+                .giggle,
+                clipName: "voice_thanks_tummy",
+                fallbackText: "Ale mnie łaskoczesz po brzuszku! Bardzo Ci dziękuję!",
+                enabled: aiConfig.ttsEnabled,
+                delaySeconds: 0.56
+            )
+        }
+    }
+
+    /// Starts interactive spoon-feeding mode right on the main pet stage with a glowing progress bar!
+    public func startSpoonFeeding() {
+        idleTicksSinceInteraction = 0
+        feedingIdleTicks = 0
+        petOffsetX = 0.0
+        requestedTouchZone = nil
+
+        if petState.stage == .egg {
+            applyPetAction(.feed)
+            triggerVisualReaction(.petting, effect: .stars, ticks: 5, scale: 1.16)
+            return
+        }
+        if petState.isSleeping {
+            var updated = petState
+            updated.isSleeping = false
+            petState = updated
+            PetPersistence.saveState(updated)
+        }
+
+        isFeedingMode = true
+        spoonAtMouth = false
+        // Always give 4-5 joyful spoonfuls to reach 100%!
+        feedingProgress = 0.0
+        visualAnimation = .idle
+        floatingEffect = .none
+        petScale = 1.06
+        playHaptic("directionUp")
+        SpeechHelper.shared.playVoiceClip(
+            "voice_feed_start",
+            fallbackText: "Nakarm mnie łyżeczką, klikaj w ekran!",
+            enabled: aiConfig.ttsEnabled
+        )
+    }
+
+    /// One tap during spoon-feeding sends the spoon in an arc into the pet's mouth and fills the progress bar!
+    public func tapSpoonFeed() {
+        guard isFeedingMode, !spoonAtMouth else { return }
+        idleTicksSinceInteraction = 0
+        feedingIdleTicks = 0
+        spoonAtMouth = true
+        playHaptic("click")
+        SpeechHelper.shared.playEffect(.munch, enabled: aiConfig.ttsEnabled)
+        triggerVisualReaction(.eating, effect: .cupcakes, ticks: 4, scale: 1.16)
+
+        let nextProgress = min(1.0, feedingProgress + 0.20)
+        feedingProgress = nextProgress
+
+        var updated = petState
+        updated.hunger = min(100.0, updated.hunger + 18.0)
+        updated.happiness = min(100.0, updated.happiness + 3.0)
+        updated.xp += 2
+        petState = updated
+        PetPersistence.saveState(updated)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self] in
+            guard let self = self else { return }
+            self.spoonAtMouth = false
+            if self.feedingProgress >= 1.0 && self.isFeedingMode {
+                var fullState = self.petState
+                fullState.hunger = 100.0
+                fullState.happiness = min(100.0, fullState.happiness + 8.0)
+                fullState.xp += 5
+                self.petState = fullState
+                PetPersistence.saveState(fullState)
+                self.syncManager.pushPetStateToPhone(fullState)
+
+                self.triggerVisualReaction(.sendingHearts, effect: .bigHugHearts, ticks: 8, scale: 1.22)
+                self.playHaptic("success")
+                SpeechHelper.shared.playEffectAndVoiceClip(
+                    .wakeChime,
+                    clipName: "voice_feed_full",
+                    fallbackText: "Mój brzuszek jest już pełny! Bardzo Ci dziękuję!",
+                    enabled: self.aiConfig.ttsEnabled,
+                    delaySeconds: 0.45
+                )
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) { [weak self] in
+                    self?.isFeedingMode = false
+                    self?.feedingProgress = 0.0
+                }
+            }
+        }
+    }
+
+    public func cancelSpoonFeeding() {
+        isFeedingMode = false
+        spoonAtMouth = false
+        feedingProgress = 0.0
+        feedingIdleTicks = 0
+        syncManager.pushPetStateToPhone(petState)
+    }
+
+    /// Rewards popping one of the floating background balloon hearts!
+    public func rewardHeartPop() {
+        idleTicksSinceInteraction = 0
+        var updated = petState
+        updated.happiness = min(100.0, updated.happiness + 1.5)
+        petState = updated
+        PetPersistence.saveState(updated)
+        if animTicksRemaining == 0 && !petState.isSleeping && !isFeedingMode {
+            petBounceY = -3.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                if self?.animTicksRemaining == 0 {
+                    self?.petBounceY = 0.0
+                }
+            }
         }
     }
 
@@ -826,6 +1338,7 @@ public final class WatchGameViewModel: ObservableObject {
     /// 2) Records Watch microphone in-place with glowing violet listening aura (auto-stops on silence)
     /// 3) Sends audio directly to Gemini multimodal API over Wi-Fi and speaks the answer aloud!
     public func startInPlaceVoiceQuestion() {
+        blowDetector.stop()
         guard voicePhase == .idle else {
             if voicePhase == .listening {
                 voiceRecorder.stopNow()
@@ -946,7 +1459,7 @@ public final class WatchGameViewModel: ObservableObject {
             greeting = "Cześć! Jestem żółwik Tuptuś!"
         case .kitty:
             helloClip = "voice_hello_kitty"
-            greeting = "Miau! Cześć, jestem Kicia Kocia!"
+            greeting = "Cześć! Jestem Kicia Kocia! Pobawisz się ze mną?"
         }
         SpeechHelper.shared.playEffectAndVoiceClip(primaryVoiceEffect(forHug: false), clipName: helloClip, fallbackText: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.40)
     }

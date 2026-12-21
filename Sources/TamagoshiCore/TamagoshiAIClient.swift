@@ -71,6 +71,32 @@ public enum TamagoshiAIClient {
         return URLSession(configuration: cfg)
     }()
 
+    /// Strips spelled-out Polish onomatopoeia (e.g. "Mrrr", "Zzz", "Brrr", "Hihi", "Miau", "Mniam", "Puk, puk")
+    /// without touching real Polish words like "mruczy" or "brzuszek".
+    public static func sanitizeForPolishTTS(_ text: String) -> String {
+        var cleaned = text
+        let patterns = [
+            #"(?i)\bmr{2,}(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bz{2,}(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bbr{2,}(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bhihi+(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bhehe+(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bmiau+(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bmniam(?:\s+mniam)?(?![\p{L}\p{N}_])[\.\!,\s~]*"#,
+            #"(?i)\bpuk[\s,]+puk(?![\p{L}\p{N}_])[\.\!,\s~]*"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+                cleaned = regex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
+            }
+        }
+        while cleaned.contains("  ") {
+            cleaned = cleaned.replacingOccurrences(of: "  ", with: " ")
+        }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func buildSystemPrompt(
         config: AIConfig,
         petState: PetState,
@@ -167,7 +193,7 @@ public enum TamagoshiAIClient {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue(config.trimmedAPIKey, forHTTPHeaderField: "x-goog-api-key")
-            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
             return req
 
         case .openaiCompatible:
@@ -199,7 +225,7 @@ public enum TamagoshiAIClient {
             if !config.trimmedAPIKey.isEmpty {
                 req.setValue("Bearer \(config.trimmedAPIKey)", forHTTPHeaderField: "Authorization")
             }
-            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
             return req
         }
     }
@@ -300,7 +326,7 @@ public enum TamagoshiAIClient {
             return "Dawno temu mały różowy chmurek zjadł truskawkę i zaczął kichać serduszkami! Apsik!"
         }
         if petState.isHibernating {
-            return "Zzz... dotknij mnie delikatnie, to się obudzę!"
+            return "Cichutko śpię, dotknij mnie delikatnie, to się obudzę!"
         }
         if petState.poopCount > 0 {
             return "Ojej, trzeba posprzątać i zrobić bąbelkową kąpiel!"
@@ -312,7 +338,7 @@ public enum TamagoshiAIClient {
             return "Późno już, ziewam! Połóżmy się razem spać, dobranoc!"
         }
         if petState.happiness >= 80.0 {
-            return "Hihi, jestem super szczęśliwy! Wysyłam Ci dużo serduszek!"
+            return "Jestem super szczęśliwy! Wysyłam Ci dużo serduszek!"
         }
         return "Cześć! Lubię się z Tobą bawić i przytulać!"
     }
@@ -434,7 +460,7 @@ public enum TamagoshiAIClient {
         }
 
         let systemPrompt = buildSystemPrompt(config: config, petState: petState, now: now, calendar: calendar)
-        let promptInstruction = "Dziecko (6 lat) zadało Ci właśnie pytanie głosowe w załączonym nagraniu audio. Odpowiedz ZAWSZE po polsku, bardzo ciepło, bajkowo i krótko (maksymalnie 1-2 proste zdania) w swojej roli zwierzaka (\(config.petSpecies.displayNamePL) \(config.petSpecies.defaultNamePL)). Jeśli w nagraniu była cisza, powiedz miło że słabo słyszałeś i poproś żeby powiedzieć głośniej."
+        let promptInstruction = "Dziecko (6 lat) zadało Ci właśnie pytanie głosowe w załączonym nagraniu audio. Odpowiedz ZAWSZE po polsku, bardzo ciepło, bajkowo i krótko (maksymalnie 1-2 proste zdania) w swojej roli zwierzaka (\(config.petSpecies.displayNamePL) \(config.petSpecies.defaultNamePL)). Nie pisz wyrazów dźwiękonaśladowczych takich jak Mrrr, Miau, Hihi ani Zzz, bo syntezator je przeliteruje. Jeśli w nagraniu była cisza, powiedz miło że słabo słyszałeś i poproś żeby powiedzieć głośniej."
 
         let parts: [[String: Any]] = [
             ["text": promptInstruction],
@@ -464,7 +490,7 @@ public enum TamagoshiAIClient {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(geminiKey, forHTTPHeaderField: "x-goog-api-key")
-        req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         return req
     }
 

@@ -189,8 +189,122 @@ final class TamagoshiCoreTests: XCTestCase {
         )
         XCTAssertEqual(req.value(forHTTPHeaderField: "x-goog-api-key"), "AUDIO_TEST_KEY")
         XCTAssertFalse(req.url?.absoluteString.contains("AUDIO_TEST_KEY") ?? true)
-        let body = String(data: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+        let bodyData = try XCTUnwrap(req.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        let contents = try XCTUnwrap(json["contents"] as? [[String: Any]])
+        let parts = try XCTUnwrap(contents.first?["parts"] as? [[String: Any]])
+        let inlineData = try XCTUnwrap(parts.last?["inline_data"] as? [String: Any])
+        XCTAssertEqual(inlineData["mime_type"] as? String, "audio/mp4")
+        XCTAssertEqual(inlineData["data"] as? String, dummyAudio.base64EncodedString())
+        let body = String(data: bodyData, encoding: .utf8) ?? ""
         XCTAssertTrue(body.contains("audio/mp4"))
         XCTAssertTrue(body.contains(dummyAudio.base64EncodedString()))
+    }
+
+    func testPolishTTSSanitizerStripsOnomatopoeiaWithoutCorruptingRealWords() {
+        XCTAssertEqual(
+            TamagoshiAIClient.sanitizeForPolishTTS("Mrrr... Ale milutko!"),
+            "Ale milutko!"
+        )
+        XCTAssertEqual(
+            TamagoshiAIClient.sanitizeForPolishTTS("Miau! Hihi, Zzz... Cześć!"),
+            "Cześć!"
+        )
+        XCTAssertEqual(
+            TamagoshiAIClient.sanitizeForPolishTTS("Kotek mruczy, a brzuszek jest pełny!"),
+            "Kotek mruczy, a brzuszek jest pełny!"
+        )
+        XCTAssertEqual(
+            TamagoshiAIClient.sanitizeForPolishTTS("Mniam mniam! Pyszna babeczka!"),
+            "Pyszna babeczka!"
+        )
+    }
+
+    func testCrownMapperLeftRightDirectionAndClamping() {
+        let leftRange = WatchCrownMapper.crownRange(orientation: .landscapeLeft, count: 7)
+        XCTAssertEqual(leftRange.from, -6.0)
+        XCTAssertEqual(leftRange.through, 0.0)
+        // Rolling thumb RIGHT on bottom-right crown decreases raw crownValue -> moves index RIGHT (0 -> 1 -> 6)
+        XCTAssertEqual(WatchCrownMapper.selectedIndex(crownValue: 0.0, orientation: .landscapeLeft, count: 7), 0)
+        XCTAssertEqual(WatchCrownMapper.selectedIndex(crownValue: -1.0, orientation: .landscapeLeft, count: 7), 1)
+        XCTAssertEqual(WatchCrownMapper.selectedIndex(crownValue: -6.0, orientation: .landscapeLeft, count: 7), 6)
+        // Out-of-bounds clamping
+        XCTAssertEqual(WatchCrownMapper.selectedIndex(crownValue: 4.0, orientation: .landscapeLeft, count: 7), 0)
+        XCTAssertEqual(WatchCrownMapper.selectedIndex(crownValue: -99.0, orientation: .landscapeLeft, count: 7), 6)
+        // Inverse round-trip
+        XCTAssertEqual(WatchCrownMapper.crownValue(forIndex: 3, orientation: .landscapeLeft, count: 7), -3.0)
+        XCTAssertEqual(WatchCrownMapper.crownValue(forIndex: 3, orientation: .landscapeRight, count: 7), 3.0)
+    }
+
+    func testMemoryGameEnginePairsMatchMismatchLockAndWin() {
+        var game = MemoryGameEngine(pairCount: 4, shuffled: false)
+        XCTAssertEqual(game.cards.count, 8)
+        XCTAssertFalse(game.isWon)
+
+        // Every symbol appears exactly twice
+        var counts: [MemorySymbol: Int] = [:]
+        for card in game.cards {
+            counts[card.symbol, default: 0] += 1
+        }
+        XCTAssertEqual(counts.count, 4)
+        for (_, cnt) in counts {
+            XCTAssertEqual(cnt, 2)
+        }
+
+        // Unshuffled layout is [s0, s1, s2, s3, s0, s1, s2, s3]
+        XCTAssertEqual(game.flipCard(at: 0), .firstCardFlipped)
+        // Re-tapping the same card must be ignored (no self-match!)
+        XCTAssertEqual(game.flipCard(at: 0), .ignored)
+        // Mismatch locks input until resolved
+        XCTAssertEqual(game.flipCard(at: 1), .mismatched(firstIndex: 0, secondIndex: 1))
+        XCTAssertTrue(game.isLockedForMismatch)
+        XCTAssertEqual(game.flipCard(at: 2), .ignored)
+
+        game.resolveMismatch(firstIndex: 0, secondIndex: 1)
+        XCTAssertFalse(game.isLockedForMismatch)
+        XCTAssertFalse(game.cards[0].isFaceUp)
+        XCTAssertFalse(game.cards[1].isFaceUp)
+
+        // Match all 4 pairs cleanly
+        for p in 0..<4 {
+            XCTAssertEqual(game.flipCard(at: p), .firstCardFlipped)
+            XCTAssertEqual(game.flipCard(at: p + 4), .matched(allCleared: p == 3))
+        }
+        XCTAssertTrue(game.isWon)
+        XCTAssertEqual(game.matchedPairs, 4)
+        // Further taps after win are ignored
+        XCTAssertEqual(game.flipCard(at: 0), .ignored)
+    }
+
+    func testWatchMotionClassifierShakeUpsideDownAndGentleRock() {
+        var clf = WatchMotionClassifier()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // 1) Shake: two peaks >= 1.65 G within 0.85s trigger .shake, then cooldown blocks immediate repeat
+        XCTAssertNil(clf.processSample(gx: 0.9, gy: 0.0, ax: 1.9, ay: 0.0, az: 0.0, orientation: .landscapeLeft, now: t0))
+        XCTAssertEqual(
+            clf.processSample(gx: 0.9, gy: 0.0, ax: -1.9, ay: 0.0, az: 0.0, orientation: .landscapeLeft, now: t0.addingTimeInterval(0.25)),
+            .shake
+        )
+        XCTAssertNil(clf.processSample(gx: 0.9, gy: 0.0, ax: 2.0, ay: 0.0, az: 0.0, orientation: .landscapeLeft, now: t0.addingTimeInterval(0.6)))
+        XCTAssertNil(clf.processSample(gx: 0.9, gy: 0.0, ax: -2.0, ay: 0.0, az: 0.0, orientation: .landscapeLeft, now: t0.addingTimeInterval(0.8)))
+
+        // 2) Upside-Down in .landscapeLeft means gravity gx <= -0.68 held for >= 0.9s
+        let tUp = t0.addingTimeInterval(10.0)
+        XCTAssertNil(clf.processSample(gx: -0.85, gy: 0.0, ax: 0, ay: 0, az: 0, orientation: .landscapeLeft, now: tUp))
+        XCTAssertEqual(
+            clf.processSample(gx: -0.85, gy: 0.0, ax: 0, ay: 0, az: 0, orientation: .landscapeLeft, now: tUp.addingTimeInterval(1.0)),
+            .upsideDown
+        )
+
+        // 3) Gentle cradle rocking: 4 smooth alternating left/right tilts (|gy| >= 0.35 in landscapeLeft) with low G
+        let tRock = t0.addingTimeInterval(25.0)
+        XCTAssertNil(clf.processSample(gx: 0.85, gy: 0.50, ax: 0.1, ay: 0.1, az: 0.0, orientation: .landscapeLeft, now: tRock))
+        XCTAssertNil(clf.processSample(gx: 0.85, gy: -0.50, ax: 0.1, ay: 0.1, az: 0.0, orientation: .landscapeLeft, now: tRock.addingTimeInterval(0.6)))
+        XCTAssertNil(clf.processSample(gx: 0.85, gy: 0.50, ax: 0.1, ay: 0.1, az: 0.0, orientation: .landscapeLeft, now: tRock.addingTimeInterval(1.2)))
+        XCTAssertEqual(
+            clf.processSample(gx: 0.85, gy: -0.50, ax: 0.1, ay: 0.1, az: 0.0, orientation: .landscapeLeft, now: tRock.addingTimeInterval(1.8)),
+            .gentleRock
+        )
     }
 }

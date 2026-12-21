@@ -117,28 +117,28 @@ public enum TamagoshiEngine {
                 state.isSleeping = false
                 state.happiness = clamp(state.happiness - 2.0)
                 state.hunger = clamp(state.hunger + 15.0)
-                outcomeText = "Ojej, obudziłem się! Ale pyszna babeczka, mniam!"
+                outcomeText = "Ojej, obudziłem się! Ale pyszna babeczka!"
                 haptic = "notification"
             } else if state.hunger > 95.0 {
                 state.hygiene = clamp(state.hygiene - 6.0)
-                outcomeText = "Hihi, brzuszek już pełny! Pobawmy się!"
+                outcomeText = "Brzuszek już pełny! Pobawmy się!"
                 haptic = "click"
             } else {
                 state.hunger = clamp(state.hunger + 28.0)
                 state.hygiene = clamp(state.hygiene - 4.0)
                 state.xp += 5
-                outcomeText = "Mniam mniam! Pyszna babeczka, dziękuję!"
+                outcomeText = "Ale pyszna babeczka, dziękuję!"
                 haptic = "success"
             }
 
         case .play:
             if state.stage == .egg {
                 state.xp += 6
-                outcomeText = "Puk puk! Ktoś puka ze środka jajka!"
+                outcomeText = "Ktoś puka ze środka jajka!"
                 haptic = "click"
             } else if state.isSleeping {
                 applied = false
-                outcomeText = "Zzz... jeszcze chwilkę śpię!"
+                outcomeText = "Jeszcze chwilkę śpię!"
                 haptic = "failure"
             } else if state.energy < 15.0 {
                 applied = false
@@ -175,7 +175,7 @@ public enum TamagoshiEngine {
             } else {
                 state.isSleeping.toggle()
                 if state.isSleeping {
-                    outcomeText = "Dobranoc, słodkich snów! Zzz..."
+                    outcomeText = "Dobranoc, słodkich snów!"
                     haptic = "notification"
                 } else {
                     outcomeText = "Dzień dobry! Jak fajnie Cię widzieć!"
@@ -188,7 +188,7 @@ public enum TamagoshiEngine {
                 let elapsed = now.timeIntervalSince(lastPet)
                 if elapsed >= 0 && elapsed < petCooldownSeconds {
                     state.happiness = clamp(state.happiness + 2.0)
-                    outcomeText = "Hihi, łaskoczesz mnie!"
+                    outcomeText = "Ale łaskoczesz!"
                     haptic = "click"
                     break
                 }
@@ -198,7 +198,7 @@ public enum TamagoshiEngine {
             state.xp += 3
             outcomeText = state.stage == .egg
                 ? "Cieplutko! Jajeczko wysyła serduszko!"
-                : "Mrrr, uwielbiam głaskanie! Wysyłam serduszko!"
+                : "Ale milutko! Bardzo lubię głaskanie!"
             haptic = "success"
 
         case .hug:
