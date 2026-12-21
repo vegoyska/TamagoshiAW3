@@ -290,31 +290,31 @@ public enum TamagoshiAIClient {
             fmt.locale = Locale(identifier: "pl_PL")
             fmt.timeZone = calendar.timeZone
             fmt.dateFormat = "HH:mm"
-            return "Jest \(fmt.string(from: now)). Moje 32-bitowe serce tyka jak szwajcarski zegarek!"
+            return "Jest już \(fmt.string(from: now))! Czas na przytulaska!"
         }
         if lower.contains("kostk") || lower.contains("losuj") || lower.contains("rzut") {
             let roll = Int.random(in: 1...6)
-            return "Rzucam pikselową kostką... Wypadło \(roll)!"
+            return "Rzucam magiczną kostką! Wypadło \(roll)!"
         }
-        if lower.contains("żart") || lower.contains("suchar") {
-            return "Dlaczego Apple Watch Series 3 nie boi się ducha? Bo ma tylko 512 MB RAM i nie pamięta, czego się bać!"
+        if lower.contains("żart") || lower.contains("suchar") || lower.contains("bajk") {
+            return "Dawno temu mały różowy chmurek zjadł truskawkę i zaczął kichać serduszkami! Apsik!"
         }
         if petState.isHibernating {
-            return "Nadaję z hibernacji... Kliknij Reanimuj, bo bez kawy nie myślę!"
+            return "Zzz... dotknij mnie delikatnie, to się obudzę!"
         }
         if petState.poopCount > 0 {
-            return "Fajnie że piszesz, ale mam tu \(petState.poopCount) kupy na ekranie. Posprzątaj najpierw!"
+            return "Ojej, trzeba posprzątać i zrobić bąbelkową kąpiel!"
         }
         if petState.hunger < 30.0 {
-            return "Burczy mi w brzuchu (\(Int(petState.hunger))%)! Nakarm mnie zanim zaczniemy pogaduchy."
+            return "Burczy mi w brzuszku! Dasz mi pyszną babeczkę?"
         }
         if TamagoshiEngine.isNightWindow(at: now, calendar: calendar) {
-            return "Późno już... Ale dla Ciebie jeszcze mrugam pikselami. Tryb offline aktywny."
+            return "Późno już, ziewam! Połóżmy się razem spać, dobranoc!"
         }
         if petState.happiness >= 80.0 {
-            return "Super humor (\(Int(petState.happiness))%)! Wpisz klucz AI na iPhonie, a pogadamy na serio."
+            return "Hihi, jestem super szczęśliwy! Wysyłam Ci dużo serduszek!"
         }
-        return "Słyszę Cię! Jestem w trybie offline — skonfiguruj Gemini lub Grok w apce na iPhonie 16 Pro."
+        return "Cześć! Lubię się z Tobą bawić i przytulać!"
     }
 
     public static func sendChat(

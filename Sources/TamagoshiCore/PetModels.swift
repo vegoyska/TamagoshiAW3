@@ -8,21 +8,33 @@ public enum PetStage: String, Codable, CaseIterable, Equatable {
 
     public var displayNamePL: String {
         switch self {
-        case .egg: return "Jajko Piksela"
-        case .baby: return "Piksel-Bobas"
-        case .teen: return "Buntownik S3"
-        case .master: return "Cyber-Mistrz 32-bit"
+        case .egg: return "Magiczne Jajko"
+        case .baby: return "Słodki Maluszek"
+        case .teen: return "Kotko-Króliczek"
+        case .master: return "Magiczny Książę"
         }
     }
 
     public var shortBadge: String {
         switch self {
         case .egg: return "JAJKO"
-        case .baby: return "BOBAS"
-        case .teen: return "TEEN"
-        case .master: return "MISTRZ"
+        case .baby: return "MALUCH"
+        case .teen: return "KRÓLIK"
+        case .master: return "GWIAZDA"
         }
     }
+}
+
+public enum PetVisualAnimation: String, Equatable {
+    case idle
+    case blinking
+    case petting
+    case hugging
+    case eating
+    case bathing
+    case knocking
+    case sendingHearts
+    case sleeping
 }
 
 public enum PetMood: String, Codable, Equatable {
@@ -53,6 +65,7 @@ public enum PetAction: Equatable {
     case clean
     case toggleSleep
     case pet
+    case hug
     case revive
     case miniGameScore(Int)
 }

@@ -50,8 +50,9 @@ public enum TamagoshiEngine {
         }
 
         let hours = clampedDelta / 3600.0
-        let nightNow = isNightWindow(at: now, calendar: calendar)
-        let effectiveSleep = state.isSleeping || (nightNow && state.energy < 60.0)
+        // Pet never falls asleep automatically on its own — sleep is strictly controlled
+        // by double-tap or screen dim (scenePhase).
+        let effectiveSleep = state.isSleeping
 
         if effectiveSleep {
             state.energy = clamp(state.energy + 12.0 * hours)
@@ -110,75 +111,74 @@ public enum TamagoshiEngine {
         case .feed:
             if state.stage == .egg {
                 state.xp += 5
-                outcomeText = "Jajko się trzęsie! Zaczyna pękać..."
+                outcomeText = "Jajeczko się kołysze i świeci!"
                 haptic = "directionUp"
             } else if state.isSleeping {
                 state.isSleeping = false
-                state.happiness = clamp(state.happiness - 3.0)
+                state.happiness = clamp(state.happiness - 2.0)
                 state.hunger = clamp(state.hunger + 15.0)
-                outcomeText = "Hej, spałem! Ale dobra, przekąska zjedzona."
+                outcomeText = "Ojej, obudziłem się! Ale pyszna babeczka, mniam!"
                 haptic = "notification"
             } else if state.hunger > 95.0 {
-                state.hygiene = clamp(state.hygiene - 8.0)
-                state.happiness = clamp(state.happiness - 2.0)
-                outcomeText = "Pęknę! Jestem pełny, nie wciskaj mi więcej bajtów."
-                haptic = "failure"
+                state.hygiene = clamp(state.hygiene - 6.0)
+                outcomeText = "Hihi, brzuszek już pełny! Pobawmy się!"
+                haptic = "click"
             } else {
                 state.hunger = clamp(state.hunger + 28.0)
                 state.hygiene = clamp(state.hygiene - 4.0)
                 state.xp += 5
-                outcomeText = "Mniam! Świeże piksele zawsze wchodzą."
+                outcomeText = "Mniam mniam! Pyszna babeczka, dziękuję!"
                 haptic = "success"
             }
 
         case .play:
             if state.stage == .egg {
                 state.xp += 6
-                outcomeText = "Stuk-puk! Coś kopie w środku jajka."
+                outcomeText = "Puk puk! Ktoś puka ze środka jajka!"
                 haptic = "click"
             } else if state.isSleeping {
                 applied = false
-                outcomeText = "Śpię! Obudź mnie najpierw."
+                outcomeText = "Zzz... jeszcze chwilkę śpię!"
                 haptic = "failure"
             } else if state.energy < 15.0 {
                 applied = false
-                outcomeText = "Padam na procesor... Daj mi chwilę snu!"
+                outcomeText = "Oczka mi się kleją, połóż mnie spać!"
                 haptic = "failure"
             } else {
                 state.happiness = clamp(state.happiness + 20.0)
                 state.energy = clamp(state.energy - 12.0)
                 state.hunger = clamp(state.hunger - 8.0)
                 state.xp += 10
-                outcomeText = "Haha, super zabawa! Moje 512 MB RAM aż szumi."
+                outcomeText = "Jupi! Ale super zabawa z Tobą!"
                 haptic = "success"
             }
 
         case .clean:
             if state.poopCount == 0 && state.hygiene >= 95.0 {
-                outcomeText = "Błyszczę jak nowy OLED, nie trzeba szorować."
+                outcomeText = "Bąbelki! Już pachnę jak truskawki!"
                 haptic = "click"
             } else {
                 state.poopCount = 0
                 state.hygiene = 100.0
-                state.happiness = clamp(state.happiness + 8.0)
+                state.happiness = clamp(state.happiness + 10.0)
                 state.xp += 5
                 state.lastPoopCheckAt = now
-                outcomeText = "Uff, wreszcie czysto! Od razu lepiej się myśli."
+                outcomeText = "Plusk plusk! Ale czyściutko i pachnąco!"
                 haptic = "success"
             }
 
         case .toggleSleep:
             if state.stage == .egg {
                 applied = false
-                outcomeText = "Jajko i tak drzemie. Pogłaszcz je albo nakarm!"
+                outcomeText = "Jajeczko grzecznie śpi. Pogłaszcz je!"
                 haptic = "click"
             } else {
                 state.isSleeping.toggle()
                 if state.isSleeping {
-                    outcomeText = "Dobranoc... Zzz. Nie budź mnie bez powodu."
+                    outcomeText = "Dobranoc, słodkich snów! Zzz..."
                     haptic = "notification"
                 } else {
-                    outcomeText = "Już wstaję! Co dzisiaj kombinujemy?"
+                    outcomeText = "Dzień dobry! Jak fajnie Cię widzieć!"
                     haptic = "directionUp"
                 }
             }
@@ -187,8 +187,8 @@ public enum TamagoshiEngine {
             if let lastPet = state.lastPettedAt {
                 let elapsed = now.timeIntervalSince(lastPet)
                 if elapsed >= 0 && elapsed < petCooldownSeconds {
-                    state.happiness = clamp(state.happiness + 1.0)
-                    outcomeText = "Spokojnie, nie zetrzyj mi ekranu!"
+                    state.happiness = clamp(state.happiness + 2.0)
+                    outcomeText = "Hihi, łaskoczesz mnie!"
                     haptic = "click"
                     break
                 }
@@ -197,20 +197,29 @@ public enum TamagoshiEngine {
             state.happiness = clamp(state.happiness + 8.0)
             state.xp += 3
             outcomeText = state.stage == .egg
-                ? "Ciepło! Jajko podskoczyło z radości."
-                : "Mrrr... Dobre drapanie za uchem."
+                ? "Cieplutko! Jajeczko wysyła serduszko!"
+                : "Mrrr, uwielbiam głaskanie! Wysyłam serduszko!"
             haptic = "success"
+
+        case .hug:
+            state.happiness = clamp(state.happiness + 14.0)
+            state.xp += 4
+            state.lastPettedAt = now
+            outcomeText = state.stage == .egg
+                ? "Ale ciepły przytulas! Jajko zaraz pęknie!"
+                : "Wielki przytulas! Bardzo Cię lubię!"
+            haptic = "notification"
 
         case .revive:
             state.isHibernating = false
             state.isSleeping = false
-            state.hunger = 50.0
-            state.energy = 50.0
-            state.happiness = 40.0
-            state.hygiene = 60.0
+            state.hunger = 60.0
+            state.energy = 60.0
+            state.happiness = 60.0
+            state.hygiene = 80.0
             state.poopCount = 0
             state.lastPoopCheckAt = now
-            outcomeText = "Wracam z hibernacji! Kawa wypita, nie zostawiaj mnie tak więcej."
+            outcomeText = "Już się obudziłem! Tęskniłem za Tobą!"
             haptic = "notification"
 
         case .miniGameScore(let rawScore):
@@ -222,8 +231,8 @@ public enum TamagoshiEngine {
             state.hunger = clamp(state.hunger - 5.0)
             state.xp += xpGain
             outcomeText = score > 0
-                ? "Złapano \(score) bajtów! +\(xpGain) XP."
-                : "Zero bajtów... Następnym razem kręć szybciej koronką!"
+                ? "Brawo! Złapałaś \(score) gwiazdek!"
+                : "Fajna zabawa! Spróbujmy jeszcze raz!"
             haptic = score > 0 ? "success" : "click"
         }
 

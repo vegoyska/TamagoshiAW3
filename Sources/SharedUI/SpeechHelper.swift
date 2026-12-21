@@ -19,8 +19,8 @@ public final class SpeechHelper {
 
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = AVSpeechSynthesisVoice(language: "pl-PL") ?? AVSpeechSynthesisVoice(language: "en-US")
-        utterance.pitchMultiplier = 1.22
-        utterance.rate = 0.50
+        utterance.pitchMultiplier = 1.34
+        utterance.rate = 0.48
         utterance.volume = 0.95
         synthesizer.speak(utterance)
     }

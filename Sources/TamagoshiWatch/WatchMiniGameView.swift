@@ -1,67 +1,68 @@
 import SwiftUI
 import WatchKit
 
-/// Ultra-lightweight 3-lane "Złap Bajty" Digital Crown mini-game tuned for Apple Watch Series 3.
+/// Cute zero-text star & heart catcher mini-game controlled smoothly with Digital Crown!
 struct WatchMiniGameView: View {
     let onFinish: (Int) -> Void
 
     @State private var playerLane: Int = 1 // 0, 1, 2
     @State private var crownLane: Double = 1.0
-    @State private var byteLane: Int = Int.random(in: 0...2)
-    @State private var byteRow: Int = 0 // 0...4
+    @State private var itemLane: Int = Int.random(in: 0...2)
+    @State private var itemRow: Int = 0 // 0...4
     @State private var score: Int = 0
-    @State private var ticksRemaining: Int = 45 // ~16 seconds
+    @State private var ticksRemaining: Int = 45
     @State private var finished: Bool = false
 
     private let gameTimer = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text("ZŁAP BAJTY")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundColor(.green)
-                Spacer()
-                Text("★ \(score)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(.yellow)
-            }
+        ZStack {
+            Color(red: 0.09, green: 0.05, blue: 0.14)
+                .edgesIgnoringSafeArea(.all)
 
-            if finished {
-                Spacer()
-                Text("KONIEC GRY!")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundColor(.green)
-                Text("Wynik: \(score) bajtów")
-                    .font(.system(size: 12, design: .monospaced))
-                Spacer()
-                Button("Odbierz XP") {
-                    onFinish(score)
+            VStack(spacing: 4) {
+                HStack {
+                    Text("💖")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Text("⭐ \(score)")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundColor(.yellow)
                 }
-                .tint(.green)
-            } else {
-                VStack(spacing: 3) {
-                    ForEach(0..<5, id: \.self) { row in
-                        HStack(spacing: 8) {
-                            ForEach(0..<3, id: \.self) { lane in
-                                cellSymbol(row: row, lane: lane)
-                                    .frame(maxWidth: .infinity, minHeight: 16)
-                                    .background(Color(red: 0.06, green: 0.12, blue: 0.09))
-                                    .cornerRadius(4)
+                .padding(.horizontal, 6)
+
+                if finished {
+                    Spacer()
+                    Text("🎉 ⭐ \(score) 🎉")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundColor(.yellow)
+                    Spacer()
+                    Button(action: { onFinish(score) }) {
+                        Text("💖 OK")
+                            .font(.system(size: 14, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .tint(.pink)
+                } else {
+                    VStack(spacing: 3) {
+                        ForEach(0..<5, id: \.self) { row in
+                            HStack(spacing: 8) {
+                                ForEach(0..<3, id: \.self) { lane in
+                                    cellSymbol(row: row, lane: lane)
+                                        .frame(maxWidth: .infinity, minHeight: 18)
+                                        .background(Color(red: 0.16, green: 0.09, blue: 0.24))
+                                        .cornerRadius(6)
+                                }
                             }
                         }
                     }
-                }
-
-                HStack(spacing: 12) {
-                    Button("◀") { movePlayer(-1) }
-                        .font(.system(size: 12, weight: .bold))
-                    Button("▶") { movePlayer(1) }
-                        .font(.system(size: 12, weight: .bold))
+                    .padding(.horizontal, 4)
                 }
             }
+            .padding(.vertical, 4)
         }
-        .padding(.horizontal, 4)
+        .edgesIgnoringSafeArea(.all)
+        .navigationBarHidden(true)
         .focusable(true)
         .digitalCrownRotation(
             $crownLane,
@@ -84,22 +85,16 @@ struct WatchMiniGameView: View {
     @ViewBuilder
     private func cellSymbol(row: Int, lane: Int) -> some View {
         if row == 4 && lane == playerLane {
-            Text("👾")
+            Text("🐰")
+                .font(.system(size: 15))
+        } else if row == itemRow && lane == itemLane {
+            Text(score % 2 == 0 ? "💖" : "⭐")
                 .font(.system(size: 13))
-        } else if row == byteRow && lane == byteLane {
-            Text("💎")
-                .font(.system(size: 12))
         } else {
             Text("·")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(.gray.opacity(0.4))
+                .font(.system(size: 10))
+                .foregroundColor(.pink.opacity(0.25))
         }
-    }
-
-    private func movePlayer(_ delta: Int) {
-        let next = max(0, min(2, playerLane + delta))
-        playerLane = next
-        crownLane = Double(next)
     }
 
     private func stepGame() {
@@ -111,14 +106,14 @@ struct WatchMiniGameView: View {
             return
         }
 
-        byteRow += 1
-        if byteRow >= 4 {
-            if byteLane == playerLane {
+        itemRow += 1
+        if itemRow >= 4 {
+            if itemLane == playerLane {
                 score += 1
                 WKInterfaceDevice.current().play(.click)
             }
-            byteRow = 0
-            byteLane = Int.random(in: 0...2)
+            itemRow = 0
+            itemLane = Int.random(in: 0...2)
         }
     }
 }
