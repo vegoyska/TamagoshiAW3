@@ -23,30 +23,83 @@ public enum KawaiiSoundEffect: String {
 
 /// Realistic synthesized animal/cartoon sound effects + natural warm Polish voice (Kicia Kocia style)
 /// optimized for Apple Watch Series 3 speaker (watchOS 8.0, 32-bit armv7k safe).
-public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
+public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     public static let shared = SpeechHelper()
+
+    /// Live callbacks for Muse-style amplitude-driven lip-sync & iridescent speaking aura!
+    public var onMouthOpenChanged: ((Bool) -> Void)?
+    public var onSpeakingActiveChanged: ((Bool) -> Void)?
 
     private let synthesizer = AVSpeechSynthesizer()
     private var effectPlayer: AVAudioPlayer?
     private var voicePlayer: AVAudioPlayer?
     private var voiceCompletion: (() -> Void)?
     private var pendingSpeechWork: DispatchWorkItem?
+    private var lipSyncTimer: Timer?
+    private var lipToggleFallback: Bool = false
     private var wavCache: [KawaiiSoundEffect: Data] = [:]
     private let cacheLock = NSLock()
     private let sampleRate: Double = 22050.0
 
     private override init() {
         super.init()
+        synthesizer.delegate = self
         configureAudioSession()
     }
 
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         if player === voicePlayer {
+            stopLipSync()
             let cb = voiceCompletion
             voiceCompletion = nil
             DispatchQueue.main.async {
                 cb?()
             }
+        }
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        startLipSync(usePlayerMeters: false)
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        stopLipSync()
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        stopLipSync()
+    }
+
+    private func startLipSync(usePlayerMeters: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.lipSyncTimer?.invalidate()
+            self.onSpeakingActiveChanged?(true)
+            self.lipSyncTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] t in
+                guard let self = self else {
+                    t.invalidate()
+                    return
+                }
+                if usePlayerMeters, let vp = self.voicePlayer, vp.isPlaying {
+                    vp.updateMeters()
+                    let pwr = vp.averagePower(forChannel: 0)
+                    self.onMouthOpenChanged?(pwr > -25.0)
+                } else if self.synthesizer.isSpeaking {
+                    self.lipToggleFallback.toggle()
+                    self.onMouthOpenChanged?(self.lipToggleFallback)
+                } else {
+                    self.stopLipSync()
+                }
+            }
+        }
+    }
+
+    private func stopLipSync() {
+        DispatchQueue.main.async { [weak self] in
+            self?.lipSyncTimer?.invalidate()
+            self?.lipSyncTimer = nil
+            self?.onMouthOpenChanged?(false)
+            self?.onSpeakingActiveChanged?(false)
         }
     }
 
@@ -73,11 +126,48 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
         return polishVoices.first ?? AVSpeechSynthesisVoice(language: "pl-PL") ?? AVSpeechSynthesisVoice(language: "en-US")
     }
 
-    /// Plays a cute synthesized animal/cartoon sound effect immediately from Watch speaker.
+    /// Maps emotion sound effects to real recorded acoustic MP3 assets bundled in Resources/watchOS/Sounds!
+    private func bundledRealSFXName(for effect: KawaiiSoundEffect) -> String? {
+        switch effect {
+        case .sneeze:
+            return "sfx_real_sneeze"
+        case .giggle:
+            return "sfx_real_giggle"
+        case .kittyPurr, .earBliss:
+            return "sfx_real_purr"
+        case .kittyMeow:
+            return "sfx_real_meow"
+        default:
+            return nil
+        }
+    }
+
+    /// Plays a real recorded acoustic emotion sound (or synthesized musical/UI effect) immediately from Watch speaker.
     public func playEffect(_ effect: KawaiiSoundEffect, enabled: Bool) {
         guard enabled else { return }
         configureAudioSession()
 
+        if let mp3Name = bundledRealSFXName(for: effect),
+           let url = Bundle.main.url(forResource: mp3Name, withExtension: "mp3") {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                do {
+                    let player = try AVAudioPlayer(contentsOf: url)
+                    player.volume = 0.92
+                    player.prepareToPlay()
+                    player.play()
+                    self.effectPlayer = player
+                } catch {
+                    self.playSynthesizedFallback(effect)
+                }
+            }
+            return
+        }
+
+        playSynthesizedFallback(effect)
+    }
+
+    private func playSynthesizedFallback(_ effect: KawaiiSoundEffect) {
         let wavData = cachedWAV(for: effect)
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -116,11 +206,13 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
                 do {
                     let player = try AVAudioPlayer(contentsOf: url)
                     player.delegate = self
+                    player.isMeteringEnabled = true
                     player.volume = 1.0
                     player.prepareToPlay()
                     self.voiceCompletion = onComplete
                     self.voicePlayer = player
                     player.play()
+                    self.startLipSync(usePlayerMeters: true)
                 } catch {
                     self.voiceCompletion = nil
                     self.speak(fallbackText, enabled: true)
@@ -186,10 +278,10 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
 
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = bestPolishVoice()
-        // Warm, sweet, natural child-friendly storybook voice (less metallic than >1.3 pitch!)
-        utterance.pitchMultiplier = 1.15
-        utterance.rate = 0.45
-        utterance.volume = 1.0
+        // Gentle, warm, soothing Polish storybook tone (no piercing high pitch!)
+        utterance.pitchMultiplier = 1.05
+        utterance.rate = 0.44
+        utterance.volume = 0.95
         utterance.preUtteranceDelay = 0.03
         synthesizer.speak(utterance)
     }
@@ -203,6 +295,7 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        stopLipSync()
     }
 
     // MARK: - Realistic In-Memory 16-bit PCM WAV Synthesizer (Pure Swift, Zero Dependencies)

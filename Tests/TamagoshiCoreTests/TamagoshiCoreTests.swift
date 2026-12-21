@@ -157,15 +157,15 @@ final class TamagoshiCoreTests: XCTestCase {
         XCTAssertEqual(decoded.networkMode, .directWiFi)
         XCTAssertEqual(decoded.orientationMode, .landscapeLeft)
         XCTAssertEqual(decoded.petSpecies, .kitty)
-        XCTAssertTrue(decoded.crownAutoConfirm)
+        XCTAssertFalse(decoded.crownAutoConfirm)
 
-        // Gemini URL normalizer prevents HTTP 404 from mismatched baseURL or "models/" prefix
+        // Gemini URL & provider normalizer prevents HTTP 404 even when provider/baseURL/model/key are corrupted!
         let brokenGemini = AIConfig(
             activePreset: .gemini,
-            provider: .gemini,
-            geminiAPIKey: "GEM_KEY_123",
-            baseURL: "https://api.x.ai/v1",
-            model: "models/gemini-2.5-flash"
+            provider: .openaiCompatible,
+            geminiAPIKey: "  Bearer \"AIza_GEM_KEY_123\" \n",
+            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+            model: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         )
         let fixedReq = try TamagoshiAIClient.buildURLRequest(
             config: brokenGemini,
@@ -177,6 +177,7 @@ final class TamagoshiCoreTests: XCTestCase {
             fixedReq.url?.absoluteString,
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         )
+        XCTAssertEqual(fixedReq.value(forHTTPHeaderField: "x-goog-api-key"), "AIza_GEM_KEY_123")
     }
 
     func testGeminiAudioURLRequestEncodesInlineAudioWithHeaderKey() throws {
@@ -306,5 +307,38 @@ final class TamagoshiCoreTests: XCTestCase {
             clf.processSample(gx: 0.85, gy: -0.50, ax: 0.1, ay: 0.1, az: 0.0, orientation: .landscapeLeft, now: tRock.addingTimeInterval(1.8)),
             .gentleRock
         )
+    }
+
+    func testMultiTapResolverSeparates1x2x3xSleepAnd4xAIAgent() {
+        XCTAssertEqual(MultiTapResolver.resolve(tapCount: 1), .confirmMenuOrTouchPet)
+        XCTAssertEqual(MultiTapResolver.resolve(tapCount: 2), .confirmMenuOrTouchPet)
+        XCTAssertEqual(MultiTapResolver.resolve(tapCount: 3), .toggleSleep)
+        XCTAssertEqual(MultiTapResolver.resolve(tapCount: 4), .startAIVoiceAgent)
+        XCTAssertEqual(MultiTapResolver.resolve(tapCount: 5), .startAIVoiceAgent)
+    }
+
+    func testBalloonPopGameEngineSpawnsFliesScoresAndFinishes() {
+        var balloonGame = BalloonPopGameEngine(roundDuration: 10.0)
+        balloonGame.spawnBalloon(normX: 0.4, kind: .pink)
+        balloonGame.spawnBalloon(normX: 0.7, kind: .starBonus)
+        XCTAssertEqual(balloonGame.balloons.count, 2)
+
+        let startY = balloonGame.balloons[0].normY
+        balloonGame.step(dt: 0.5)
+        XCTAssertLessThan(balloonGame.balloons[0].normY, startY)
+
+        let firstID = balloonGame.balloons[0].id
+        let secondID = balloonGame.balloons[1].id
+        XCTAssertEqual(balloonGame.popBalloon(id: firstID), .pink)
+        XCTAssertEqual(balloonGame.popBalloon(id: secondID), .starBonus)
+        XCTAssertEqual(balloonGame.score, 4)
+        XCTAssertEqual(balloonGame.poppedCount, 2)
+
+        // Stepping past roundDuration finishes cleanly and blocks late pops
+        balloonGame.spawnBalloon(normX: 0.5, kind: .mint)
+        let lateID = balloonGame.balloons[0].id
+        balloonGame.step(dt: 12.0)
+        XCTAssertTrue(balloonGame.isFinished)
+        XCTAssertNil(balloonGame.popBalloon(id: lateID))
     }
 }

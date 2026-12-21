@@ -169,7 +169,7 @@ public struct AIConfig: Codable, Equatable {
         networkMode: WatchNetworkMode = .directWiFi,
         orientationMode: WatchOrientationMode = .landscapeLeft,
         petSpecies: PetSpecies = .bunny,
-        crownAutoConfirm: Bool = true,
+        crownAutoConfirm: Bool = false,
         preferIPhoneRelay: Bool = false,
         updatedAt: Date = Date()
     ) {
@@ -240,7 +240,7 @@ public struct AIConfig: Codable, Equatable {
         self.networkMode = decodedNetMode
         self.orientationMode = try c.decodeIfPresent(WatchOrientationMode.self, forKey: .orientationMode) ?? .landscapeLeft
         self.petSpecies = try c.decodeIfPresent(PetSpecies.self, forKey: .petSpecies) ?? .bunny
-        self.crownAutoConfirm = try c.decodeIfPresent(Bool.self, forKey: .crownAutoConfirm) ?? true
+        self.crownAutoConfirm = try c.decodeIfPresent(Bool.self, forKey: .crownAutoConfirm) ?? false
         self.preferIPhoneRelay = decodedNetMode == .phoneRelayFirst
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }

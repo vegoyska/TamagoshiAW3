@@ -33,6 +33,9 @@ struct WatchSettingsView: View {
                     Text("Sieć: \(viewModel.aiConfig.networkMode.shortBadgePL)")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.cyan)
+                    Text(viewModel.wifiLatencyNote)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundColor(viewModel.wifiReachable == true ? .green : .orange)
                 }
                 .padding(6)
                 .frame(maxWidth: .infinity, alignment: .leading)

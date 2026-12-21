@@ -238,6 +238,155 @@ public enum MemorySymbol: String, CaseIterable, Equatable {
     case cupcake
 }
 
+public enum BalloonKind: String, CaseIterable, Equatable {
+    case pink
+    case skyBlue
+    case sunnyGold
+    case mint
+    case starBonus
+    case heartBonus
+
+    public var points: Int {
+        switch self {
+        case .starBonus: return 3
+        case .heartBonus: return 2
+        default: return 1
+        }
+    }
+}
+
+public struct FloatingBalloon: Identifiable, Equatable {
+    public let id: Int
+    public let kind: BalloonKind
+    /// Normalized horizontal center (0.14 ... 0.86 of landscape width)
+    public var normX: Double
+    /// Normalized vertical center (1.12 at bottom spawn -> -0.18 off top)
+    public var normY: Double
+    /// Upward speed in normalized height per second
+    public let speedY: Double
+    public let swayPhase: Double
+    public var isPopped: Bool = false
+
+    public init(id: Int, kind: BalloonKind, normX: Double, normY: Double = 1.12, speedY: Double, swayPhase: Double) {
+        self.id = id
+        self.kind = kind
+        self.normX = normX
+        self.normY = normY
+        self.speedY = speedY
+        self.swayPhase = swayPhase
+    }
+}
+
+/// Pure testable 30-FPS arcade engine for the 3D Balloon Pop mini-game!
+public struct BalloonPopGameEngine: Equatable {
+    public private(set) var balloons: [FloatingBalloon] = []
+    public private(set) var score: Int = 0
+    public private(set) var poppedCount: Int = 0
+    public private(set) var timeRemaining: Double
+    public let roundDuration: Double
+    private var nextBalloonID: Int = 1
+    private var spawnAccumulator: Double = 0.0
+    private var elapsed: Double = 0.0
+
+    public init(roundDuration: Double = 24.0) {
+        self.roundDuration = roundDuration
+        self.timeRemaining = roundDuration
+    }
+
+    public var isFinished: Bool {
+        return timeRemaining <= 0.0
+    }
+
+    public mutating func spawnBalloon(normX: Double? = nil, kind: BalloonKind? = nil) {
+        guard !isFinished else { return }
+        let x = normX ?? Double.random(in: 0.16...0.86)
+        let chosenKind: BalloonKind
+        if let k = kind {
+            chosenKind = k
+        } else {
+            let roll = Int.random(in: 0..<12)
+            if roll == 0 {
+                chosenKind = .starBonus
+            } else if roll <= 2 {
+                chosenKind = .heartBonus
+            } else {
+                let basics: [BalloonKind] = [.pink, .skyBlue, .sunnyGold, .mint]
+                chosenKind = basics[roll % basics.count]
+            }
+        }
+        // Speed gently ramps up slightly over the round, staying easy for a 6-year-old
+        let progress = min(1.0, elapsed / max(1.0, roundDuration))
+        let baseSpeed = 0.28 + 0.12 * progress + Double.random(in: -0.04...0.05)
+        let balloon = FloatingBalloon(
+            id: nextBalloonID,
+            kind: chosenKind,
+            normX: max(0.14, min(0.88, x)),
+            normY: 1.12,
+            speedY: baseSpeed,
+            swayPhase: Double.random(in: 0...(2.0 * Double.pi))
+        )
+        nextBalloonID += 1
+        balloons.append(balloon)
+    }
+
+    public mutating func step(dt: Double) {
+        guard !isFinished, dt > 0 else { return }
+        elapsed += dt
+        timeRemaining = max(0.0, timeRemaining - dt)
+        spawnAccumulator += dt
+
+        // Spawn a new balloon every ~0.62s (up to 6 active balloons on screen at once)
+        if spawnAccumulator >= 0.62 {
+            spawnAccumulator = 0.0
+            if balloons.filter({ !$0.isPopped }).count < 6 {
+                spawnBalloon()
+            }
+        }
+
+        for i in balloons.indices {
+            balloons[i].normY -= balloons[i].speedY * dt
+            let sway = sin(elapsed * 2.6 + balloons[i].swayPhase) * 0.08 * dt
+            balloons[i].normX = max(0.12, min(0.88, balloons[i].normX + sway))
+        }
+
+        balloons.removeAll { $0.normY < -0.20 || $0.isPopped }
+    }
+
+    @discardableResult
+    public mutating func popBalloon(id: Int) -> BalloonKind? {
+        guard !isFinished,
+              let idx = balloons.firstIndex(where: { $0.id == id && !$0.isPopped }) else {
+            return nil
+        }
+        let kind = balloons[idx].kind
+        balloons[idx].isPopped = true
+        score += kind.points
+        poppedCount += 1
+        balloons.remove(at: idx)
+        return kind
+    }
+}
+
+public enum ScreenTapIntent: Equatable {
+    case confirmMenuOrTouchPet
+    case toggleSleep       // 3x tap
+    case startAIVoiceAgent // 4x+ tap
+}
+
+/// Pure deterministic classifier separating normal 1-2x taps (menu confirm / petting / feeding)
+/// from 3x tap (Sleep / Wake) and 4x+ tap (Hands-free AI Voice Assistant).
+public enum MultiTapResolver {
+    public static func resolve(tapCount: Int) -> ScreenTapIntent {
+        if tapCount >= 4 {
+            return .startAIVoiceAgent
+        }
+        if tapCount == 3 {
+            return .toggleSleep
+        }
+        return .confirmMenuOrTouchPet
+    }
+}
+
 public struct MemoryCard: Identifiable, Equatable {
     public let id: Int
     public let symbol: MemorySymbol

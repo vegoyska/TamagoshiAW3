@@ -15,11 +15,17 @@ public enum AIClientError: Error, Equatable {
         case .invalidURL:
             return "błędny adres URL"
         case .httpError(let code, let snippet):
+            if let data = snippet.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let errDict = obj["error"] as? [String: Any],
+               let msg = errDict["message"] as? String, !msg.isEmpty {
+                return "HTTP \(code): \(String(msg.prefix(95)))"
+            }
             let clean = snippet.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             if clean.isEmpty {
                 return "HTTP \(code)"
             }
-            return "HTTP \(code): \(String(clean.prefix(90)))"
+            return "HTTP \(code): \(String(clean.prefix(95)))"
         case .malformedResponse:
             return "błędny JSON"
         case .emptyResponse:
@@ -59,17 +65,41 @@ public enum TamagoshiAIClient {
     public static let maxOutputTokens: Int = 160
     public static let requestTimeoutSeconds: TimeInterval = 18.0
 
-    /// Dedicated URLSession tuned for standalone Apple Watch Series 3 local Wi-Fi (2.4 GHz) without waiting for iPhone BT.
+    /// Battery-optimized URLSession for standalone Apple Watch Series 3 local Wi-Fi (2.4 GHz):
+    /// reuses warm TLS connections during Q&A while releasing radio immediately on idle (waitsForConnectivity = false).
     public static let directWiFiSession: URLSession = {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = requestTimeoutSeconds
-        cfg.timeoutIntervalForResource = 25.0
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15.0
+        cfg.timeoutIntervalForResource = 22.0
         cfg.waitsForConnectivity = false
         cfg.allowsExpensiveNetworkAccess = true
         cfg.allowsConstrainedNetworkAccess = true
+        cfg.urlCache = nil
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: cfg)
     }()
+
+    /// Verifies standalone Watch Wi-Fi internet reachability (latency in ms) before testing AI credentials.
+    public static func probeWiFiConnectivity(
+        session: URLSession = TamagoshiAIClient.directWiFiSession
+    ) async -> (reachable: Bool, latencyMs: Int, notePL: String) {
+        guard let url = URL(string: "https://www.gstatic.com/generate_204") else {
+            return (false, 0, "Błąd URL testu Wi-Fi")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 6.0)
+        req.httpMethod = "HEAD"
+        let t0 = Date()
+        do {
+            let (_, resp) = try await session.data(for: req)
+            let ms = max(1, Int(Date().timeIntervalSince(t0) * 1000.0))
+            if let http = resp as? HTTPURLResponse, (200...399).contains(http.statusCode) {
+                return (true, ms, "Wi-Fi OK (\(ms) ms)")
+            }
+            return (true, ms, "Wi-Fi połączone (\(ms) ms)")
+        } catch {
+            return (false, 0, "Brak Wi-Fi na zegarku (połącz z siecią 2.4 GHz)")
+        }
+    }
 
     /// Strips spelled-out Polish onomatopoeia (e.g. "Mrrr", "Zzz", "Brrr", "Hihi", "Miau", "Mniam", "Puk, puk")
     /// without touching real Polish words like "mruczy" or "brzuszek".
@@ -123,6 +153,96 @@ public enum TamagoshiAIClient {
         return basePersona + "\n\n" + statusBlock
     }
 
+    /// Cleans pasted API keys (strips whitespace, newlines, quotes, and accidental "Bearer " prefix).
+    public static func sanitizeAPIKey(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.lowercased().hasPrefix("bearer ") {
+            s = String(s.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "\"'`"))
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Resolves the true provider so a Gemini key ("AIza...") or preset never hits OpenAI /chat/completions (HTTP 404).
+    public static func resolveEffectiveProvider(for config: AIConfig) -> AIProviderKind {
+        if config.provider == .offline {
+            return .offline
+        }
+        let key = sanitizeAPIKey(config.trimmedAPIKey)
+        let baseLower = config.trimmedBaseURL.lowercased()
+        if config.activePreset == .gemini
+            || key.hasPrefix("AIza")
+            || baseLower.contains("googleapis.com")
+            || baseLower.contains("aistudio.google") {
+            return .gemini
+        }
+        if config.activePreset == .grok || key.hasPrefix("xai-") {
+            return .openaiCompatible
+        }
+        return config.provider
+    }
+
+    /// Normalizes any Gemini model string (even if user pasted a full URL or "models/..." or ":generateContent").
+    public static func normalizeGeminiModelSlug(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let modelsRange = s.range(of: "/models/", options: .backwards) {
+            s = String(s[modelsRange.upperBound...])
+        } else if s.hasPrefix("models/") {
+            s = String(s.dropFirst("models/".count))
+        }
+        if let colonIdx = s.firstIndex(of: ":") {
+            s = String(s[..<colonIdx])
+        }
+        if let qIdx = s.firstIndex(of: "?") {
+            s = String(s[..<qIdx])
+        }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "/ \"'"))
+        if s.isEmpty || s.contains("://") || s.contains("/") {
+            return "gemini-2.5-flash"
+        }
+        return s
+    }
+
+    /// Queries `/v1beta/models` to auto-discover a live `generateContent` model for the user's API key if static slugs 404.
+    public static func discoverLiveGeminiModel(
+        apiKey: String,
+        session: URLSession
+    ) async -> String? {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else {
+            return nil
+        }
+        var req = URLRequest(url: url, timeoutInterval: 10.0)
+        req.httpMethod = "GET"
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = root["models"] as? [[String: Any]] else {
+            return nil
+        }
+        var validSlugs: [String] = []
+        for m in models {
+            guard let name = m["name"] as? String else { continue }
+            let methods = (m["supportedGenerationMethods"] as? [String]) ?? []
+            guard methods.contains("generateContent") else { continue }
+            let slug = normalizeGeminiModelSlug(name)
+            let lower = slug.lowercased()
+            // Exclude TTS-only, image-only, embedding, or robotics models
+            if lower.contains("tts") || lower.contains("image") || lower.contains("embed") || lower.contains("aqa") || lower.contains("veo") || lower.contains("imagen") {
+                continue
+            }
+            validSlugs.append(slug)
+        }
+        if let flash25 = validSlugs.first(where: { $0.contains("2.5-flash") && !$0.contains("lite") }) {
+            return flash25
+        }
+        if let anyFlash = validSlugs.first(where: { $0.contains("flash") }) {
+            return anyFlash
+        }
+        return validSlugs.first
+    }
+
     public static func buildURLRequest(
         config: AIConfig,
         petState: PetState,
@@ -131,7 +251,12 @@ public enum TamagoshiAIClient {
         now: Date = Date(),
         calendar: Calendar = Calendar.current
     ) throws -> URLRequest {
-        guard config.isConfiguredForOnline else {
+        let effectiveProvider = resolveEffectiveProvider(for: config)
+        let cleanedKey = sanitizeAPIKey(config.trimmedAPIKey)
+        if effectiveProvider == .offline {
+            throw AIClientError.notConfigured
+        }
+        if (effectiveProvider == .gemini || !config.isLocalHTTP) && cleanedKey.isEmpty {
             throw AIClientError.notConfigured
         }
 
@@ -139,27 +264,15 @@ public enum TamagoshiAIClient {
         let systemPrompt = buildSystemPrompt(config: config, petState: petState, now: now, calendar: calendar)
         let recentTurns = Array(history.suffix(8))
 
-        switch config.provider {
+        switch effectiveProvider {
         case .offline:
             throw AIClientError.notConfigured
 
         case .gemini:
-            var normalizedBase = config.trimmedBaseURL
-            if !normalizedBase.lowercased().contains("googleapis.com") {
-                normalizedBase = "https://generativelanguage.googleapis.com/v1beta"
-            }
-            if normalizedBase.hasSuffix("/models") {
-                normalizedBase = String(normalizedBase.dropLast("/models".count))
-            }
-            var cleanModel = trimmedModel
-            if cleanModel.hasPrefix("models/") {
-                cleanModel = String(cleanModel.dropFirst("models/".count))
-            }
-            if cleanModel.isEmpty {
-                cleanModel = "gemini-2.5-flash"
-            }
+            // ALWAYS use canonical v1beta root — immune to any malformed Base URL saved on device!
+            let cleanModel = normalizeGeminiModelSlug(trimmedModel)
             let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
-            let urlString = "\(normalizedBase)/models/\(encodedModel):generateContent"
+            let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent"
             guard let url = URL(string: urlString) else {
                 throw AIClientError.invalidURL(urlString)
             }
@@ -192,16 +305,23 @@ public enum TamagoshiAIClient {
             var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(config.trimmedAPIKey, forHTTPHeaderField: "x-goog-api-key")
+            req.setValue(cleanedKey, forHTTPHeaderField: "x-goog-api-key")
             req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
             return req
 
         case .openaiCompatible:
-            let base = config.trimmedBaseURL
+            var base = config.trimmedBaseURL
+            if config.activePreset == .grok || cleanedKey.hasPrefix("xai-") || base.lowercased().contains("x.ai") {
+                base = "https://api.x.ai/v1"
+            }
             let urlString = base.hasSuffix("/chat/completions") ? base : "\(base)/chat/completions"
             guard let url = URL(string: urlString) else {
                 throw AIClientError.invalidURL(urlString)
             }
+
+            let modelToSend = trimmedModel.isEmpty
+                ? ((config.activePreset == .grok || cleanedKey.hasPrefix("xai-")) ? "grok-3-mini" : "gpt-4o-mini")
+                : trimmedModel
 
             var messages: [[String: String]] = [
                 ["role": "system", "content": systemPrompt]
@@ -213,7 +333,7 @@ public enum TamagoshiAIClient {
             messages.append(["role": "user", "content": userMessage])
 
             let payload: [String: Any] = [
-                "model": trimmedModel,
+                "model": modelToSend,
                 "messages": messages,
                 "max_tokens": maxOutputTokens,
                 "temperature": 0.85
@@ -222,8 +342,8 @@ public enum TamagoshiAIClient {
             var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !config.trimmedAPIKey.isEmpty {
-                req.setValue("Bearer \(config.trimmedAPIKey)", forHTTPHeaderField: "Authorization")
+            if !cleanedKey.isEmpty {
+                req.setValue("Bearer \(cleanedKey)", forHTTPHeaderField: "Authorization")
             }
             req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
             return req
@@ -352,7 +472,9 @@ public enum TamagoshiAIClient {
         calendar: Calendar = Calendar.current,
         session: URLSession = TamagoshiAIClient.directWiFiSession
     ) async -> AIExchangeResult {
-        if !config.isConfiguredForOnline {
+        let effectiveProvider = resolveEffectiveProvider(for: config)
+        let cleanedKey = sanitizeAPIKey(config.trimmedAPIKey)
+        if effectiveProvider == .offline || ((effectiveProvider == .gemini || !config.isLocalHTTP) && cleanedKey.isEmpty) {
             let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
             return AIExchangeResult(
                 replyText: text,
@@ -362,12 +484,27 @@ public enum TamagoshiAIClient {
             )
         }
 
-        let candidateModels: [String]
-        if config.provider == .gemini {
-            let defaults = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
-            let primary = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidateModels: [String]
+        if effectiveProvider == .gemini {
+            let defaults = [
+                "gemini-2.5-flash",
+                "gemini-flash-latest",
+                "gemini-2.5-flash-lite",
+                "gemini-3-flash-preview",
+                "gemini-2.0-flash"
+            ]
+            let primary = normalizeGeminiModelSlug(config.model)
             var list: [String] = []
             if !primary.isEmpty { list.append(primary) }
+            for m in defaults where !list.contains(m) {
+                list.append(m)
+            }
+            candidateModels = list
+        } else if config.activePreset == .grok || cleanedKey.hasPrefix("xai-") {
+            let defaults = ["grok-3-mini", "grok-3-fast", "grok-3", "grok-2-latest"]
+            let primary = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            var list: [String] = []
+            if !primary.isEmpty && !primary.lowercased().contains("gemini") { list.append(primary) }
             for m in defaults where !list.contains(m) {
                 list.append(m)
             }
@@ -377,8 +514,13 @@ public enum TamagoshiAIClient {
         }
 
         var lastError: AIClientError = .networkFailure("brak sieci")
-        for candidateModel in candidateModels {
+        var idx = 0
+        var didRunDiscovery = false
+        while idx < candidateModels.count {
+            let candidateModel = candidateModels[idx]
+            idx += 1
             var attemptConfig = config
+            attemptConfig.provider = effectiveProvider
             attemptConfig.model = candidateModel
             do {
                 let request = try buildURLRequest(
@@ -394,11 +536,11 @@ public enum TamagoshiAIClient {
                     throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
                 }
                 let parsed = try parseAIResponse(
-                    provider: attemptConfig.provider,
+                    provider: effectiveProvider,
                     data: data,
                     httpStatus: httpResponse.statusCode
                 )
-                let label = attemptConfig.activeProviderShortLabel
+                let label = effectiveProvider == .gemini ? "Gemini" : attemptConfig.activeProviderShortLabel
                 return AIExchangeResult(
                     replyText: parsed.text,
                     moodDelta: parsed.moodDelta,
@@ -407,8 +549,14 @@ public enum TamagoshiAIClient {
                 )
             } catch let err as AIClientError {
                 lastError = err
-                // Retry next Gemini model only if HTTP 404 (model not found / deprecated)
-                if case .httpError(let code, _) = err, code == 404, config.provider == .gemini {
+                if case .httpError(let code, _) = err, code == 404 {
+                    if idx == candidateModels.count && effectiveProvider == .gemini && !didRunDiscovery {
+                        didRunDiscovery = true
+                        if let discovered = await discoverLiveGeminiModel(apiKey: cleanedKey, session: session),
+                           !candidateModels.contains(discovered) {
+                            candidateModels.append(discovered)
+                        }
+                    }
                     continue
                 }
                 break
@@ -438,7 +586,8 @@ public enum TamagoshiAIClient {
         now: Date = Date(),
         calendar: Calendar = Calendar.current
     ) throws -> URLRequest {
-        let geminiKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let rawKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let geminiKey = sanitizeAPIKey(rawKey)
         guard !geminiKey.isEmpty else {
             throw AIClientError.notConfigured
         }
@@ -446,13 +595,7 @@ public enum TamagoshiAIClient {
             throw AIClientError.emptyResponse
         }
 
-        var cleanModel = (modelOverride ?? config.geminiModel).trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanModel.hasPrefix("models/") {
-            cleanModel = String(cleanModel.dropFirst("models/".count))
-        }
-        if cleanModel.isEmpty {
-            cleanModel = "gemini-2.5-flash"
-        }
+        let cleanModel = normalizeGeminiModelSlug(modelOverride ?? config.geminiModel)
         let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
         let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent"
         guard let url = URL(string: urlString) else {
@@ -504,7 +647,8 @@ public enum TamagoshiAIClient {
         calendar: Calendar = Calendar.current,
         session: URLSession = TamagoshiAIClient.directWiFiSession
     ) async -> AIExchangeResult {
-        let geminiKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let rawKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        let geminiKey = sanitizeAPIKey(rawKey)
         guard !geminiKey.isEmpty else {
             return AIExchangeResult(
                 replyText: "Dodaj klucz Gemini na telefonie, a odpowiem na każde Twoje pytanie!",
@@ -514,10 +658,14 @@ public enum TamagoshiAIClient {
             )
         }
 
-        let candidates = ["gemini-2.5-flash", "gemini-2.0-flash"]
+        var candidates = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-2.0-flash"]
         var lastError: AIClientError = .networkFailure("brak sieci")
+        var idx = 0
+        var didDiscover = false
 
-        for modelName in candidates {
+        while idx < candidates.count {
+            let modelName = candidates[idx]
+            idx += 1
             do {
                 let req = try buildAudioURLRequest(
                     config: config,
@@ -542,6 +690,13 @@ public enum TamagoshiAIClient {
             } catch let err as AIClientError {
                 lastError = err
                 if case .httpError(let code, _) = err, code == 404 {
+                    if idx == candidates.count && !didDiscover {
+                        didDiscover = true
+                        if let live = await discoverLiveGeminiModel(apiKey: geminiKey, session: session),
+                           !candidates.contains(live) {
+                            candidates.append(live)
+                        }
+                    }
                     continue
                 }
                 break

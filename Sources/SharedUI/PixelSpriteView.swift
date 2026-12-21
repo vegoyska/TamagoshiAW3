@@ -90,6 +90,10 @@ public enum KawaiiIconKind: String, Hashable {
     case butterfly
     case cupcake
     case spoon
+    case balloonPink
+    case balloonBlue
+    case balloonGold
+    case balloonMint
 }
 
 public enum KawaiiArtworkRenderer {
@@ -164,14 +168,95 @@ public enum KawaiiArtworkRenderer {
         ) else {
             return nil
         }
-        ctx.setShouldAntialias(false)
-        ctx.setAllowsAntialiasing(false)
+        // Smooth HD anti-aliased 3D vinyl/plush rendering!
+        ctx.setShouldAntialias(true)
+        ctx.setAllowsAntialiasing(true)
+        ctx.interpolationQuality = .high
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         // Flip Y so (0, 0) is top-left and logical coordinates are 0...100
         ctx.translateBy(x: 0, y: CGFloat(pxSize))
         ctx.scaleBy(x: CGFloat(pxSize) / 100.0, y: -CGFloat(pxSize) / 100.0)
         return ctx
+    }
+
+    /// Automatic 3D spherical volumetric lighting (off-center top-left key light + smooth form shadow + soft specular sheen)!
+    private static func fill3DEllipseGradient(_ ctx: CGContext, rect: CGRect, baseColor: CGColor) {
+        let comps = baseColor.components ?? [1.0, 0.9, 0.95, 1.0]
+        let r = comps.count >= 3 ? comps[0] : 1.0
+        let g = comps.count >= 3 ? comps[1] : 0.9
+        let b = comps.count >= 3 ? comps[2] : 0.95
+        let a = comps.last ?? 1.0
+
+        // If translucent (blush, eye sheen, cast shadow), render soft radial airbrush falloff!
+        if a < 0.92 {
+            let c0 = CGColor(colorSpace: rgbSpace, components: [r, g, b, a])!
+            let c1 = CGColor(colorSpace: rgbSpace, components: [r, g, b, 0.0])!
+            if let grad = CGGradient(colorsSpace: rgbSpace, colors: [c0, c1] as CFArray, locations: [0.0, 1.0]) {
+                ctx.saveGState()
+                ctx.addEllipse(in: rect)
+                ctx.clip()
+                let cx = rect.midX
+                let cy = rect.midY
+                let rx = max(0.5, rect.width * 0.5)
+                let ry = max(0.5, rect.height * 0.5)
+                ctx.translateBy(x: cx, y: cy)
+                ctx.scaleBy(x: rx, y: ry)
+                ctx.drawRadialGradient(grad, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1.0, options: [.drawsAfterEndLocation])
+                ctx.restoreGState()
+                return
+            }
+        }
+
+        // Solid body/head/limb: compute 3D lit crown, mid-tone, and warm deep 3D shadow
+        let lum = 0.299 * r + 0.587 * g + 0.114 * b
+        if lum < 0.22 {
+            // Very dark element (pupil) -> keep crisp deep glossy fill
+            ctx.setFillColor(baseColor)
+            ctx.fillEllipse(in: rect)
+            return
+        }
+
+        let hi = CGColor(
+            colorSpace: rgbSpace,
+            components: [min(1.0, r + (1.0 - r) * 0.55), min(1.0, g + (1.0 - g) * 0.55), min(1.0, b + (1.0 - b) * 0.55), a]
+        )!
+        let mid = baseColor
+        let shd = CGColor(
+            colorSpace: rgbSpace,
+            components: [max(0.0, r * 0.76), max(0.0, g * 0.70), max(0.0, b * 0.78), a]
+        )!
+        let rim = CGColor(
+            colorSpace: rgbSpace,
+            components: [min(1.0, r * 0.88 + 0.08), min(1.0, g * 0.82 + 0.05), min(1.0, b * 0.90 + 0.09), a]
+        )!
+
+        let locs: [CGFloat] = [0.0, 0.36, 0.82, 1.0]
+        guard let grad = CGGradient(colorsSpace: rgbSpace, colors: [hi, mid, shd, rim] as CFArray, locations: locs) else {
+            ctx.setFillColor(baseColor)
+            ctx.fillEllipse(in: rect)
+            return
+        }
+
+        ctx.saveGState()
+        ctx.addEllipse(in: rect)
+        ctx.clip()
+        let cx = rect.midX
+        let cy = rect.midY
+        let rx = max(0.5, rect.width * 0.5)
+        let ry = max(0.5, rect.height * 0.5)
+        ctx.translateBy(x: cx, y: cy)
+        ctx.scaleBy(x: rx, y: ry)
+        // Top-left 3D studio key light (-0.34, -0.36) -> spherical volume shading!
+        ctx.drawRadialGradient(
+            grad,
+            startCenter: CGPoint(x: -0.34, y: -0.36),
+            startRadius: 0.04,
+            endCenter: CGPoint(x: 0.06, y: 0.10),
+            endRadius: 1.18,
+            options: [.drawsAfterEndLocation]
+        )
+        ctx.restoreGState()
     }
 
     private static func drawEllipse(
@@ -181,12 +266,16 @@ public enum KawaiiArtworkRenderer {
     ) {
         let rect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2.0, height: ry * 2.0)
         if let f = fill {
-            ctx.setFillColor(f)
-            ctx.fillEllipse(in: rect)
+            if rx >= 3.2 && ry >= 2.2 {
+                fill3DEllipseGradient(ctx, rect: rect, baseColor: f)
+            } else {
+                ctx.setFillColor(f)
+                ctx.fillEllipse(in: rect)
+            }
         }
         if let s = stroke, lineWidth > 0 {
             ctx.setStrokeColor(s)
-            ctx.setLineWidth(lineWidth)
+            ctx.setLineWidth(lineWidth * 0.72)
             ctx.strokeEllipse(in: rect)
         }
     }
@@ -303,20 +392,31 @@ public enum KawaiiArtworkRenderer {
         stage: PetStage,
         mood: PetMood,
         animation: PetVisualAnimation,
-        frame: Int
+        frame: Int,
+        gazeDir: Int = 0,
+        isTalkingOpen: Bool = false
     ) -> CGImage? {
         let f = frame % 2
-        let key = "\(species.rawValue)_\(stage.rawValue)_\(mood.rawValue)_\(animation.rawValue)_\(f)"
+        let clampedGaze = max(-1, min(1, gazeDir))
+        let talkFlag = isTalkingOpen ? 1 : 0
+        let key = "\(species.rawValue)_\(stage.rawValue)_\(mood.rawValue)_\(animation.rawValue)_\(f)_g\(clampedGaze)_t\(talkFlag)"
 
         lock.lock()
         if let cached = bunnyCache[key] {
             lock.unlock()
             return cached
         }
+        // Bound RAM strictly below ~2.8 MB on 32-bit Apple Watch Series 3
+        if bunnyCache.count > 26 {
+            bunnyCache.removeAll(keepingCapacity: true)
+        }
         lock.unlock()
 
-        // Crisp 48x48 delicate Tamagotchi Uni pixel-art canvas (only 9 KB RAM per cached frame!)
-        guard let ctx = makeCanvas(pxSize: 48) else { return nil }
+        // Smooth HD 160x160 3D volumetric vinyl-toy canvas (cached in RAM for effortless 60 FPS!)
+        guard let ctx = makeCanvas(pxSize: 160) else { return nil }
+
+        // Soft 3D ambient occlusion ground contact shadow beneath the character!
+        drawEllipse(ctx, cx: 50.0, cy: 90.5, rx: 24.0, ry: 5.5, fill: rgba(18, 6, 16, 0.55))
 
         let isSleep = (animation == .sleeping || mood == .sleepy || mood == .hibernating)
         let isScratchLeft = (animation == .scratchLeftEar)
@@ -328,6 +428,7 @@ public enum KawaiiArtworkRenderer {
         let isKnock = (animation == .knocking)
         let isEat = (animation == .eating)
         let isBlink = (animation == .blinking)
+        let gazeShiftX: CGFloat = CGFloat(clampedGaze) * 2.3
 
         if stage == .egg && !isSleep {
             drawEgg(ctx, happy: isHappy || isHug, frame: f)
@@ -346,6 +447,8 @@ public enum KawaiiArtworkRenderer {
                     isSneeze: isSneeze,
                     isDizzy: isDizzy,
                     tiltDeg: isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0)),
+                    gazeShiftX: gazeShiftX,
+                    isTalkingOpen: isTalkingOpen,
                     frame: f
                 )
             }
@@ -364,6 +467,8 @@ public enum KawaiiArtworkRenderer {
                     isSneeze: isSneeze,
                     isDizzy: isDizzy,
                     tiltDeg: isDizzy ? (f == 0 ? -9.0 : 9.0) : (isScratchLeft ? -7.0 : (isScratchRight ? 7.0 : 0.0)),
+                    gazeShiftX: gazeShiftX,
+                    isTalkingOpen: isTalkingOpen,
                     frame: f
                 )
             }
@@ -441,8 +546,9 @@ public enum KawaiiArtworkRenderer {
                 drawArc(ctx, cx: 36.5, cy: 50.0, rx: 5.6, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
                 drawArc(ctx, cx: 63.5, cy: 50.0, rx: 5.6, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
             } else {
-                // Huge glossy kawaii anime eyes with lower iris sheen + 2 white catchlights
-                for ex in [CGFloat(36.5), CGFloat(63.5)] {
+                // Huge glossy 3D kawaii anime eyes with live gaze tracking!
+                for baseEx in [CGFloat(36.5), CGFloat(63.5)] {
+                    let ex = baseEx + gazeShiftX
                     drawEllipse(ctx, cx: ex, cy: 50.0, rx: 6.0, ry: 7.0, fill: colEyeDark)
                     drawEllipse(ctx, cx: ex, cy: 53.6, rx: 3.8, ry: 2.1, fill: colEyeGlow)
                     drawEllipse(ctx, cx: ex - 2.1, cy: 47.0, rx: 2.2, ry: 2.4, fill: colWhite)
@@ -455,12 +561,12 @@ public enum KawaiiArtworkRenderer {
             drawEllipse(ctx, cx: 27.2, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
             drawEllipse(ctx, cx: 72.8, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
 
-            // 9. Cute pink button nose + curved 'w' smile (or cute 'o' sneeze mouth!)
+            // 9. Cute pink button nose + curved 'w' smile (with live lip-sync!)
             drawEllipse(ctx, cx: 50.0, cy: isSneeze ? 53.6 : 54.8, rx: isSneeze ? 2.4 : 1.9, ry: isSneeze ? 1.7 : 1.3, fill: colNosePink)
             if isSneeze {
                 drawEllipse(ctx, cx: 50.0, cy: 59.5, rx: 3.6, ry: 4.0, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
             } else {
-                drawWMouth(ctx, cx: 50.0, cy: 57.0, openHappy: (isHug || isEat || isKnock))
+                drawWMouth(ctx, cx: 50.0, cy: 57.0, openHappy: (isHug || isEat || isKnock || isTalkingOpen))
             }
 
             // 10. Active animation prop (heart on hug, apple on eat)
@@ -544,6 +650,8 @@ public enum KawaiiArtworkRenderer {
         isSneeze: Bool,
         isDizzy: Bool,
         tiltDeg: CGFloat,
+        gazeShiftX: CGFloat,
+        isTalkingOpen: Bool,
         frame: Int
     ) {
         let shiftY: CGFloat = isSneeze ? (frame == 0 ? -2.0 : 2.5) : ((frame == 1) ? 1.2 : 0.0)
@@ -615,7 +723,8 @@ public enum KawaiiArtworkRenderer {
             drawArc(ctx, cx: 37.5, cy: 44.5, rx: 5.2, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
             drawArc(ctx, cx: 62.5, cy: 44.5, rx: 5.2, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
         } else {
-            for ex in [CGFloat(37.5), CGFloat(62.5)] {
+            for baseEx in [CGFloat(37.5), CGFloat(62.5)] {
+                let ex = baseEx + gazeShiftX
                 drawEllipse(ctx, cx: ex, cy: 44.5, rx: 5.6, ry: 6.5, fill: colEyeDark)
                 drawEllipse(ctx, cx: ex, cy: 48.0, rx: 3.4, ry: 2.0, fill: colEyeGlow)
                 drawEllipse(ctx, cx: ex - 2.0, cy: 41.6, rx: 2.0, ry: 2.1, fill: colWhite)
@@ -623,14 +732,14 @@ public enum KawaiiArtworkRenderer {
             }
         }
 
-        // 8. Rosy cheeks & cute 'w' turtle smile (or sneeze 'o' mouth)
+        // 8. Rosy cheeks & cute 'w' turtle smile (with live lip-sync!)
         let blushRX: CGFloat = (isHappy || isHug || isSneeze) ? 5.6 : 4.6
         drawEllipse(ctx, cx: 28.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
         drawEllipse(ctx, cx: 71.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
         if isSneeze {
             drawEllipse(ctx, cx: 50.0, cy: 53.0, rx: 3.5, ry: 3.8, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
         } else {
-            drawWMouth(ctx, cx: 50.0, cy: 50.8, openHappy: (isHug || isEat || isKnock))
+            drawWMouth(ctx, cx: 50.0, cy: 50.8, openHappy: (isHug || isEat || isKnock || isTalkingOpen))
         }
 
         // 9. Active prop (heart on hug, apple on eat)
@@ -742,6 +851,8 @@ public enum KawaiiArtworkRenderer {
         isSneeze: Bool,
         isDizzy: Bool,
         tiltDeg: CGFloat,
+        gazeShiftX: CGFloat,
+        isTalkingOpen: Bool,
         frame: Int
     ) {
         let shiftY: CGFloat = isSneeze ? (frame == 0 ? -2.0 : 2.5) : ((frame == 1) ? 1.2 : 0.0)
@@ -810,7 +921,8 @@ public enum KawaiiArtworkRenderer {
             drawArc(ctx, cx: 36.8, cy: 46.0, rx: 5.4, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
             drawArc(ctx, cx: 63.2, cy: 46.0, rx: 5.4, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
         } else {
-            for ex in [CGFloat(36.8), CGFloat(63.2)] {
+            for baseEx in [CGFloat(36.8), CGFloat(63.2)] {
+                let ex = baseEx + gazeShiftX
                 drawEllipse(ctx, cx: ex, cy: 46.0, rx: 5.8, ry: 6.6, fill: colEyeDark)
                 drawEllipse(ctx, cx: ex, cy: 49.5, rx: 3.5, ry: 2.0, fill: colEyeGlow)
                 drawEllipse(ctx, cx: ex - 2.0, cy: 43.0, rx: 2.1, ry: 2.2, fill: colWhite)
@@ -818,7 +930,7 @@ public enum KawaiiArtworkRenderer {
             }
         }
 
-        // 8. Rosy cheeks + coral nose + cute 'w' kitty smile (or sneeze 'o' mouth)
+        // 8. Rosy cheeks + coral nose + cute 'w' kitty smile (with live lip-sync!)
         let blushRX: CGFloat = (isHappy || isHug || isSneeze) ? 5.8 : 4.8
         drawEllipse(ctx, cx: 27.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
         drawEllipse(ctx, cx: 72.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
@@ -826,7 +938,7 @@ public enum KawaiiArtworkRenderer {
         if isSneeze {
             drawEllipse(ctx, cx: 50.0, cy: 55.6, rx: 3.6, ry: 4.0, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
         } else {
-            drawWMouth(ctx, cx: 50.0, cy: 53.2, openHappy: (isHug || isEat || isKnock))
+            drawWMouth(ctx, cx: 50.0, cy: 53.2, openHappy: (isHug || isEat || isKnock || isTalkingOpen))
         }
 
         // 9. Active prop (heart on hug, apple on eat)
@@ -913,7 +1025,7 @@ public enum KawaiiArtworkRenderer {
         }
         lock.unlock()
 
-        let iconPx = (kind == .miniHeart) ? 10 : 18
+        let iconPx = (kind == .miniHeart) ? 24 : 56
         guard let ctx = makeCanvas(pxSize: iconPx) else { return nil }
 
         switch kind {
@@ -1048,6 +1160,18 @@ public enum KawaiiArtworkRenderer {
             // Yummy strawberry-cream food scoop on the spoon!
             drawEllipse(ctx, cx: 27, cy: 40, rx: 14, ry: 11, fill: colIconHeart)
             drawEllipse(ctx, cx: 23, cy: 36, rx: 5, ry: 3.5, fill: colHeartLite)
+
+        case .balloonPink:
+            draw3DBalloonIcon(ctx, bodyColor: colIconHeart, hiColor: colHeartLite, starBadge: false)
+
+        case .balloonBlue:
+            draw3DBalloonIcon(ctx, bodyColor: colIconBubble, hiColor: colWhite, starBadge: false)
+
+        case .balloonGold:
+            draw3DBalloonIcon(ctx, bodyColor: colIconStar, hiColor: colIconStarHi, starBadge: true)
+
+        case .balloonMint:
+            draw3DBalloonIcon(ctx, bodyColor: colIconBook, hiColor: colWhite, starBadge: false)
         }
 
         guard let img = ctx.makeImage() else { return nil }
@@ -1055,6 +1179,25 @@ public enum KawaiiArtworkRenderer {
         iconCache[key] = img
         lock.unlock()
         return img
+    }
+
+    private static func draw3DBalloonIcon(_ ctx: CGContext, bodyColor: CGColor, hiColor: CGColor, starBadge: Bool) {
+        // Curvy balloon string at bottom
+        ctx.setStrokeColor(rgba(255, 235, 245, 0.72))
+        ctx.setLineWidth(3.2)
+        ctx.move(to: CGPoint(x: 50, y: 74))
+        ctx.addCurve(to: CGPoint(x: 52, y: 96), control1: CGPoint(x: 42, y: 82), control2: CGPoint(x: 58, y: 88))
+        ctx.strokePath()
+        // Balloon tie knot
+        drawPoly(ctx, points: [(45, 75), (55, 75), (50, 68)], fill: bodyColor)
+        // Plump 3D glossy balloon sphere!
+        drawEllipse(ctx, cx: 50, cy: 41, rx: 27, ry: 31, fill: bodyColor, stroke: rgba(255, 255, 255, 0.35), lineWidth: 2.0)
+        // Crisp curved 3D window specular reflection
+        drawRotatedEllipse(ctx, cx: 37, cy: 28, rx: 6.5, ry: 11.5, angleDeg: 24, fill: hiColor)
+        drawEllipse(ctx, cx: 33, cy: 43, rx: 2.6, ry: 2.6, fill: hiColor)
+        if starBadge {
+            drawHeart(ctx, cx: 53, cy: 45, radius: 11, fill: colIconHeart, shine: false)
+        }
     }
 }
 
@@ -1064,6 +1207,8 @@ public struct KawaiiBunnyView: View {
     public let mood: PetMood
     public let animation: PetVisualAnimation
     public let frame: Int
+    public let gazeDir: Int
+    public let isTalkingOpen: Bool
     public let size: CGFloat
 
     public init(
@@ -1072,6 +1217,8 @@ public struct KawaiiBunnyView: View {
         mood: PetMood,
         animation: PetVisualAnimation = .idle,
         frame: Int = 0,
+        gazeDir: Int = 0,
+        isTalkingOpen: Bool = false,
         size: CGFloat = 96
     ) {
         self.species = species
@@ -1079,6 +1226,8 @@ public struct KawaiiBunnyView: View {
         self.mood = mood
         self.animation = animation
         self.frame = frame
+        self.gazeDir = gazeDir
+        self.isTalkingOpen = isTalkingOpen
         self.size = size
     }
 
@@ -1088,10 +1237,12 @@ public struct KawaiiBunnyView: View {
             stage: stage,
             mood: mood,
             animation: animation,
-            frame: frame
+            frame: frame,
+            gazeDir: gazeDir,
+            isTalkingOpen: isTalkingOpen
         ) {
-            Image(decorative: cgImage, scale: 1.0)
-                .interpolation(.none)
+            Image(decorative: cgImage, scale: 2.0)
+                .interpolation(.high)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
@@ -1115,8 +1266,8 @@ public struct KawaiiIconView: View {
 
     public var body: some View {
         if let cgImage = KawaiiArtworkRenderer.iconImage(kind: kind) {
-            Image(decorative: cgImage, scale: 1.0)
-                .interpolation(.none)
+            Image(decorative: cgImage, scale: 2.0)
+                .interpolation(.high)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
