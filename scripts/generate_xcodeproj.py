@@ -91,6 +91,8 @@ def generate_plists():
 	<array>
 		<string>mindfulness</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mikrofon pozwala zwierzaczkowi słuchać Twoich pytań bezpośrednio na ekranie gry.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

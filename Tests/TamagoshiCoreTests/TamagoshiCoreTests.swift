@@ -178,4 +178,19 @@ final class TamagoshiCoreTests: XCTestCase {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         )
     }
+
+    func testGeminiAudioURLRequestEncodesInlineAudioWithHeaderKey() throws {
+        let cfg = AIConfig(geminiAPIKey: "AUDIO_TEST_KEY")
+        let dummyAudio = Data([0x00, 0x01, 0x02, 0x03, 0x04])
+        let req = try TamagoshiAIClient.buildAudioURLRequest(
+            config: cfg,
+            petState: PetState(),
+            audioData: dummyAudio
+        )
+        XCTAssertEqual(req.value(forHTTPHeaderField: "x-goog-api-key"), "AUDIO_TEST_KEY")
+        XCTAssertFalse(req.url?.absoluteString.contains("AUDIO_TEST_KEY") ?? true)
+        let body = String(data: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains("audio/mp4"))
+        XCTAssertTrue(body.contains(dummyAudio.base64EncodedString()))
+    }
 }

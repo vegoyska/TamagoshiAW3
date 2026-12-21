@@ -80,6 +80,7 @@ public enum KawaiiIconKind: String, Hashable {
     case heart
     case apple
     case star
+    case book
     case mic
     case bubble
     case gear
@@ -142,6 +143,8 @@ public enum KawaiiArtworkRenderer {
     private static let colIconMicHi     = rgba(230, 208, 255, 1.0)
     private static let colIconBubble    = rgba(108, 224, 255, 1.0)
     private static let colIconBubbleFil = rgba(108, 224, 255, 0.34)
+    private static let colIconBook      = rgba(84, 224, 186, 1.0)
+    private static let colIconBookPage  = rgba(255, 248, 232, 1.0)
     private static let colIconGear      = rgba(158, 194, 214, 1.0)
 
     private static func makeCanvas(pxSize: Int) -> CGContext? {
@@ -862,6 +865,20 @@ public enum KawaiiArtworkRenderer {
             ctx.setFillColor(colIconStar)
             ctx.fillPath()
             drawEllipse(ctx, cx: 45, cy: 44, rx: 7, ry: 7, fill: colIconStarHi)
+
+        case .book:
+            // Bright pastel turquoise/mint open fairytale storybook with golden star!
+            let cover = CGPath(roundedRect: CGRect(x: 12, y: 24, width: 76, height: 56), cornerWidth: 10, cornerHeight: 10, transform: nil)
+            ctx.addPath(cover)
+            ctx.setFillColor(colIconBook)
+            ctx.fillPath()
+            let leftPage = CGPath(roundedRect: CGRect(x: 18, y: 20, width: 30, height: 52), cornerWidth: 5, cornerHeight: 5, transform: nil)
+            let rightPage = CGPath(roundedRect: CGRect(x: 52, y: 20, width: 30, height: 52), cornerWidth: 5, cornerHeight: 5, transform: nil)
+            ctx.addPath(leftPage)
+            ctx.addPath(rightPage)
+            ctx.setFillColor(colIconBookPage)
+            ctx.fillPath()
+            drawEllipse(ctx, cx: 67, cy: 44, rx: 8, ry: 8, fill: colIconStar)
 
         case .mic:
             // Pastel lavender-violet voice microphone

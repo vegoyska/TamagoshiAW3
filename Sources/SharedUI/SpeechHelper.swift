@@ -16,19 +16,31 @@ public enum KawaiiSoundEffect: String {
 
 /// Realistic synthesized animal/cartoon sound effects + natural warm Polish voice (Kicia Kocia style)
 /// optimized for Apple Watch Series 3 speaker (watchOS 8.0, 32-bit armv7k safe).
-public final class SpeechHelper {
+public final class SpeechHelper: NSObject, AVAudioPlayerDelegate {
     public static let shared = SpeechHelper()
 
     private let synthesizer = AVSpeechSynthesizer()
     private var effectPlayer: AVAudioPlayer?
     private var voicePlayer: AVAudioPlayer?
+    private var voiceCompletion: (() -> Void)?
     private var pendingSpeechWork: DispatchWorkItem?
     private var wavCache: [KawaiiSoundEffect: Data] = [:]
     private let cacheLock = NSLock()
     private let sampleRate: Double = 22050.0
 
-    private init() {
+    private override init() {
+        super.init()
         configureAudioSession()
+    }
+
+    public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        if player === voicePlayer {
+            let cb = voiceCompletion
+            voiceCompletion = nil
+            DispatchQueue.main.async {
+                cb?()
+            }
+        }
     }
 
     private func configureAudioSession() {
@@ -75,9 +87,17 @@ public final class SpeechHelper {
     }
 
     /// Plays a bundled studio fairytale Polish MP3 voice clip (clean, warm, zero robotics!),
-    /// falling back to AVSpeechSynthesizer only if the bundle resource is unavailable.
-    public func playVoiceClip(_ clipName: String, fallbackText: String, enabled: Bool) {
-        guard enabled else { return }
+    /// optionally calling `onComplete` right when the clip finishes playing.
+    public func playVoiceClip(
+        _ clipName: String,
+        fallbackText: String,
+        enabled: Bool,
+        onComplete: (() -> Void)? = nil
+    ) {
+        guard enabled else {
+            onComplete?()
+            return
+        }
         configureAudioSession()
 
         if let url = Bundle.main.url(forResource: clipName, withExtension: "mp3") {
@@ -88,16 +108,21 @@ public final class SpeechHelper {
                 }
                 do {
                     let player = try AVAudioPlayer(contentsOf: url)
+                    player.delegate = self
                     player.volume = 1.0
                     player.prepareToPlay()
-                    player.play()
+                    self.voiceCompletion = onComplete
                     self.voicePlayer = player
+                    player.play()
                 } catch {
+                    self.voiceCompletion = nil
                     self.speak(fallbackText, enabled: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { onComplete?() }
                 }
             }
         } else {
             speak(fallbackText, enabled: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { onComplete?() }
         }
     }
 
@@ -160,6 +185,7 @@ public final class SpeechHelper {
     public func stop() {
         pendingSpeechWork?.cancel()
         pendingSpeechWork = nil
+        voiceCompletion = nil
         effectPlayer?.stop()
         voicePlayer?.stop()
         if synthesizer.isSpeaking {

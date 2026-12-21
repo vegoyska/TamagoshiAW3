@@ -1,23 +1,26 @@
 import Foundation
 import SwiftUI
 import WatchKit
+import AVFoundation
 
 public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
     case pet = 0
     case feed = 1
     case miniGame = 2
-    case chat = 3
-    case clean = 4
-    case settings = 5
+    case story = 3
+    case chat = 4
+    case clean = 5
+    case settings = 6
 
     public var id: Int { return rawValue }
 
     public var icon: String {
         switch self {
         case .pet: return "💖"
-        case .feed: return "🧁"
-        case .chat: return "🎙️"
+        case .feed: return "🍎"
         case .miniGame: return "⭐"
+        case .story: return "📖"
+        case .chat: return "🎙️"
         case .clean: return "🫧"
         case .settings: return "⚙️"
         }
@@ -27,12 +30,20 @@ public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
         switch self {
         case .pet: return "Głaszcz"
         case .feed: return "Karm"
-        case .chat: return "AI Czat"
         case .miniGame: return "Gra"
+        case .story: return "Bajka"
+        case .chat: return "Zapytaj"
         case .clean: return "Kąpiel"
         case .settings: return "AI/Wi-Fi"
         }
     }
+}
+
+public enum VoiceInteractionPhase: Equatable {
+    case idle
+    case prompting
+    case listening
+    case thinking
 }
 
 public enum FloatingEffectKind: Equatable {
@@ -81,6 +92,128 @@ private final class WatchKeepAwakeManager: NSObject, WKExtendedRuntimeSessionDel
     }
 }
 
+/// Native watchOS 8 in-place microphone recorder (no system dictation modal!)
+/// Records 16 kHz mono AAC (.m4a) with automatic post-speech silence detection and hard 5.5s cap.
+private final class WatchVoiceRecorder: NSObject {
+    private var recorder: AVAudioRecorder?
+    private var meterTimer: Timer?
+    private var recordURL: URL?
+    private var startedAt: Date = Date()
+    private var detectedSpeech: Bool = false
+    private var lastVoiceAt: Date = Date()
+    private var onLevel: ((CGFloat) -> Void)?
+    private var onFinish: ((Data?) -> Void)?
+
+    func start(
+        maxDuration: TimeInterval = 5.5,
+        onLevel: @escaping (CGFloat) -> Void,
+        onFinish: @escaping (Data?) -> Void
+    ) {
+        stopInternal(deliverResult: false)
+        self.onLevel = onLevel
+        self.onFinish = onFinish
+
+        let session = AVAudioSession.sharedInstance()
+        session.requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard granted else {
+                    self.finishWith(data: nil)
+                    return
+                }
+                do {
+                    try session.setCategory(.playAndRecord, mode: .default, options: [])
+                    try session.setActive(true)
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("tamagoshi_voice_q.m4a")
+                    try? FileManager.default.removeItem(at: url)
+                    let settings: [String: Any] = [
+                        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                        AVSampleRateKey: 16000.0,
+                        AVNumberOfChannelsKey: 1,
+                        AVEncoderBitRateKey: 24000,
+                        AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+                    ]
+                    let rec = try AVAudioRecorder(url: url, settings: settings)
+                    rec.isMeteringEnabled = true
+                    guard rec.prepareToRecord(), rec.record() else {
+                        self.finishWith(data: nil)
+                        return
+                    }
+                    self.recorder = rec
+                    self.recordURL = url
+                    self.startedAt = Date()
+                    self.lastVoiceAt = Date()
+                    self.detectedSpeech = false
+
+                    self.meterTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+                        self?.pollMeters(maxDuration: maxDuration)
+                    }
+                } catch {
+                    self.finishWith(data: nil)
+                }
+            }
+        }
+    }
+
+    func stopNow() {
+        stopInternal(deliverResult: true)
+    }
+
+    private func pollMeters(maxDuration: TimeInterval) {
+        guard let rec = recorder, rec.isRecording else {
+            stopInternal(deliverResult: true)
+            return
+        }
+        rec.updateMeters()
+        let power = rec.averagePower(forChannel: 0) // -160 .. 0 dB
+        let normalized = CGFloat(max(0.0, min(1.0, (power + 48.0) / 42.0)))
+        onLevel?(normalized)
+
+        let now = Date()
+        let elapsed = now.timeIntervalSince(startedAt)
+        if power > -34.0 {
+            detectedSpeech = true
+            lastVoiceAt = now
+        }
+
+        // Auto-stop after 1.3s of quiet once child spoke, or after hard cap
+        if (detectedSpeech && elapsed >= 1.5 && now.timeIntervalSince(lastVoiceAt) >= 1.3) || elapsed >= maxDuration {
+            stopInternal(deliverResult: true)
+        }
+    }
+
+    private func stopInternal(deliverResult: Bool) {
+        meterTimer?.invalidate()
+        meterTimer = nil
+        let url = recordURL
+        if let rec = recorder {
+            rec.stop()
+        }
+        recorder = nil
+        recordURL = nil
+
+        // Switch audio session cleanly back to loud speaker playback
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+
+        if deliverResult {
+            let data = url.flatMap { try? Data(contentsOf: $0) }
+            finishWith(data: data)
+        } else {
+            onFinish = nil
+            onLevel = nil
+        }
+    }
+
+    private func finishWith(data: Data?) {
+        let cb = onFinish
+        onFinish = nil
+        onLevel = nil
+        cb?(data)
+    }
+}
+
 @MainActor
 public final class WatchGameViewModel: ObservableObject {
     @Published public var petState: PetState
@@ -101,8 +234,12 @@ public final class WatchGameViewModel: ObservableObject {
     @Published public var petOffsetX: CGFloat = 0.0
     @Published public var petBounceY: CGFloat = 0.0
     @Published public var petScale: CGFloat = 1.0
+    @Published public var voicePhase: VoiceInteractionPhase = .idle
+    @Published public var micLevel: CGFloat = 0.0
 
     private let syncManager = WatchSyncManager.shared
+    private let voiceRecorder = WatchVoiceRecorder()
+    private var nextStoryIndex: Int = 0
     private var animTicksRemaining: Int = 0
     private var idleTicksSinceInteraction: Int = 0
     private var walkDirection: CGFloat = 1.0
@@ -117,15 +254,11 @@ public final class WatchGameViewModel: ObservableObject {
         self.petState = loadedState
 
         var loadedConfig = PetPersistence.loadConfig()
-        // One-time 180-deg flip migration for v1.6 so the active watch orientation flips immediately
-        let flipMigrationKey = "tamagoshi_v16_flip180_applied"
-        if !UserDefaults.standard.bool(forKey: flipMigrationKey) {
-            UserDefaults.standard.set(true, forKey: flipMigrationKey)
-            if loadedConfig.orientationMode == .landscapeRight {
-                loadedConfig.orientationMode = .landscapeLeft
-            } else if loadedConfig.orientationMode == .landscapeLeft {
-                loadedConfig.orientationMode = .landscapeRight
-            }
+        // One-time v1.7 orientation lock to landscapeLeft (-90 deg = Digital Crown at bottom-right)
+        let v17OrientKey = "tamagoshi_v17_force_landscapeLeft"
+        if !UserDefaults.standard.bool(forKey: v17OrientKey) {
+            UserDefaults.standard.set(true, forKey: v17OrientKey)
+            loadedConfig.orientationMode = .landscapeLeft
             PetPersistence.saveConfig(loadedConfig)
         }
         self.aiConfig = loadedConfig
@@ -162,9 +295,16 @@ public final class WatchGameViewModel: ObservableObject {
     }
 
     private func applyIncomingConfig(_ newConfig: AIConfig) {
-        aiConfig = newConfig
-        aiStatus = Self.statusFromConfig(newConfig)
-        PetPersistence.saveConfig(newConfig)
+        var merged = newConfig
+        // Preserve Watch's current orientation unless user explicitly changed it on phone after v1.7
+        if UserDefaults.standard.bool(forKey: "tamagoshi_v17_force_landscapeLeft")
+            && newConfig.orientationMode == .landscapeRight
+            && aiConfig.orientationMode == .landscapeLeft {
+            merged.orientationMode = .landscapeLeft
+        }
+        aiConfig = merged
+        aiStatus = Self.statusFromConfig(merged)
+        PetPersistence.saveConfig(merged)
         triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 5, scale: 1.15)
         playHaptic("success")
     }
@@ -301,7 +441,7 @@ public final class WatchGameViewModel: ObservableObject {
         }
 
         // Every ~18 seconds (28 ticks * 0.65s) of idle, spontaneously knock on the glass OR send hearts to the child!
-        if !petState.isHibernating && !showChatSheet && !showMiniGameSheet && !showSettingsSheet && idleTicksSinceInteraction >= 28 {
+        if voicePhase == .idle && !petState.isHibernating && !showChatSheet && !showMiniGameSheet && !showSettingsSheet && idleTicksSinceInteraction >= 28 {
             idleTicksSinceInteraction = 0
             petOffsetX = 0.0
             if Bool.random() {
@@ -367,9 +507,10 @@ public final class WatchGameViewModel: ObservableObject {
         case .feed:
             applyPetAction(.feed)
             triggerVisualReaction(.eating, effect: .cupcakes, ticks: 6, scale: 1.14)
+        case .story:
+            tellFairytaleStory()
         case .chat:
-            playHaptic("click")
-            showChatSheet = true
+            startInPlaceVoiceQuestion()
         case .miniGame:
             if petState.stage == .egg {
                 applyPetAction(.play)
@@ -448,6 +589,15 @@ public final class WatchGameViewModel: ObservableObject {
     public func tapPet() {
         idleTicksSinceInteraction = 0
         petOffsetX = 0.0
+        if voicePhase == .listening {
+            // Tapping early stops listening and sends the question immediately!
+            playHaptic("click")
+            voiceRecorder.stopNow()
+            return
+        }
+        if voicePhase != .idle {
+            return
+        }
         if petState.isHibernating {
             applyPetAction(.revive)
             triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.20)
@@ -506,10 +656,10 @@ public final class WatchGameViewModel: ObservableObject {
             clip = Bool.random() ? "voice_clean_1" : "voice_clean_2"
         case .hug:
             fx = primaryVoiceEffect(forHug: true)
-            clip = Bool.random() ? "voice_hug_1" : "voice_hug_2"
+            clip = ["voice_hug_1", "voice_hug_2", "voice_hug_3"].randomElement() ?? "voice_hug_1"
         case .pet:
             fx = primaryVoiceEffect(forHug: false)
-            clip = ["voice_pet_1", "voice_pet_2", "voice_pet_3"].randomElement() ?? "voice_pet_1"
+            clip = ["voice_pet_1", "voice_pet_2", "voice_pet_3", "voice_pet_4"].randomElement() ?? "voice_pet_1"
         case .revive:
             fx = .wakeChime
             clip = "voice_wake"
@@ -647,6 +797,125 @@ public final class WatchGameViewModel: ObservableObject {
         aiConfig.crownAutoConfirm.toggle()
         PetPersistence.saveConfig(aiConfig)
         playHaptic("click")
+    }
+
+    /// Tells one of 8 rotating Polish fairytale mini-stories & riddles right on the pet screen!
+    public func tellFairytaleStory() {
+        idleTicksSinceInteraction = 0
+        petOffsetX = 0.0
+        let stories = [
+            "voice_story_1", "voice_story_2", "voice_story_3", "voice_story_4",
+            "voice_story_5", "voice_story_6", "voice_story_7", "voice_story_8"
+        ]
+        let clip = stories[nextStoryIndex % stories.count]
+        nextStoryIndex = (nextStoryIndex + 1) % stories.count
+
+        triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 22, scale: 1.12)
+        playHaptic("success")
+        SpeechHelper.shared.playEffectAndVoiceClip(
+            primaryVoiceEffect(forHug: false),
+            clipName: clip,
+            fallbackText: "Posłuchaj bajeczki!",
+            enabled: aiConfig.ttsEnabled,
+            delaySeconds: 0.42
+        )
+    }
+
+    /// Magical hands-free voice Q&A right on the main pet screen (NEVER leaves the pet screen!):
+    /// 1) Pet asks "Słucham Cię! O co chcesz zapytać?"
+    /// 2) Records Watch microphone in-place with glowing violet listening aura (auto-stops on silence)
+    /// 3) Sends audio directly to Gemini multimodal API over Wi-Fi and speaks the answer aloud!
+    public func startInPlaceVoiceQuestion() {
+        guard voicePhase == .idle else {
+            if voicePhase == .listening {
+                voiceRecorder.stopNow()
+            }
+            return
+        }
+        idleTicksSinceInteraction = 0
+        petOffsetX = 0.0
+        voicePhase = .prompting
+        micLevel = 0.0
+        triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 12, scale: 1.14)
+        playHaptic("directionUp")
+
+        SpeechHelper.shared.playVoiceClip(
+            "voice_ask_prompt",
+            fallbackText: "Słucham Cię! O co chcesz zapytać?",
+            enabled: aiConfig.ttsEnabled
+        ) { [weak self] in
+            Task { @MainActor in
+                self?.beginMicCapture()
+            }
+        }
+    }
+
+    private func beginMicCapture() {
+        guard voicePhase == .prompting else { return }
+        voicePhase = .listening
+        playHaptic("click")
+
+        voiceRecorder.start(
+            maxDuration: 5.5,
+            onLevel: { [weak self] lvl in
+                Task { @MainActor in
+                    self?.micLevel = lvl
+                }
+            },
+            onFinish: { [weak self] audioData in
+                Task { @MainActor in
+                    self?.handleRecordedQuestion(audioData)
+                }
+            }
+        )
+    }
+
+    private func handleRecordedQuestion(_ audioData: Data?) {
+        micLevel = 0.0
+        guard let data = audioData, data.count > 400 else {
+            voicePhase = .idle
+            playHaptic("failure")
+            SpeechHelper.shared.playVoiceClip(
+                "voice_knock_2",
+                fallbackText: "Nie usłyszałem dobrze, spróbujmy jeszcze raz!",
+                enabled: aiConfig.ttsEnabled
+            )
+            return
+        }
+
+        voicePhase = .thinking
+        triggerVisualReaction(.idle, effect: .stars, ticks: 12, scale: 1.06)
+        playHaptic("click")
+        SpeechHelper.shared.playVoiceClip(
+            "voice_thinking",
+            fallbackText: "Hmm, już myślę!",
+            enabled: aiConfig.ttsEnabled
+        )
+
+        let cfg = aiConfig
+        let state = petState
+        Task {
+            let result = await TamagoshiAIClient.sendAudioChat(
+                config: cfg,
+                petState: state,
+                audioData: data,
+                mimeType: "audio/mp4",
+                session: TamagoshiAIClient.directWiFiSession
+            )
+            self.voicePhase = .idle
+            self.aiStatus = result.status
+            self.speechBubble = result.replyText
+            if result.moodDelta != 0 {
+                var moodState = self.petState
+                TamagoshiEngine.applyMoodDelta(result.moodDelta, state: &moodState)
+                self.petState = moodState
+                PetPersistence.saveState(moodState)
+                self.syncManager.pushPetStateToPhone(moodState)
+            }
+            self.triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 8, scale: 1.18)
+            self.playHaptic(result.isFromAI ? "success" : "notification")
+            SpeechHelper.shared.speak(result.replyText, enabled: self.aiConfig.ttsEnabled)
+        }
     }
 
     public func togglePetSpecies() {

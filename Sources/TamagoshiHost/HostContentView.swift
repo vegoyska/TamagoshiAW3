@@ -2,7 +2,16 @@ import SwiftUI
 
 struct HostContentView: View {
     @ObservedObject private var syncManager = WatchSyncManager.shared
-    @State private var config: AIConfig = PetPersistence.loadConfig()
+    @State private var config: AIConfig = {
+        var c = PetPersistence.loadConfig()
+        let v17Key = "tamagoshi_v17_force_landscapeLeft"
+        if !UserDefaults.standard.bool(forKey: v17Key) {
+            UserDefaults.standard.set(true, forKey: v17Key)
+            c.orientationMode = .landscapeLeft
+            PetPersistence.saveConfig(c)
+        }
+        return c
+    }()
     @State private var showGeminiKey: Bool = false
     @State private var showGrokKey: Bool = false
     @State private var showCustomKey: Bool = false

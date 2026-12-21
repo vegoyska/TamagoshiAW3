@@ -150,9 +150,13 @@ struct WatchMainView: View {
         .sheet(isPresented: $viewModel.showMiniGameSheet, onDismiss: {
             WatchStatusBarHider.hideSystemClock()
         }) {
-            WatchMiniGameView(species: viewModel.aiConfig.petSpecies, onFinish: { score in
-                viewModel.finishMiniGame(score: score)
-            })
+            WatchMiniGameView(
+                species: viewModel.aiConfig.petSpecies,
+                orientationMode: viewModel.aiConfig.orientationMode,
+                onFinish: { score in
+                    viewModel.finishMiniGame(score: score)
+                }
+            )
         }
         .sheet(isPresented: $viewModel.showSettingsSheet, onDismiss: {
             WatchStatusBarHider.hideSystemClock()
@@ -163,6 +167,7 @@ struct WatchMainView: View {
 
     private func stepCrownAutoConfirm() {
         guard viewModel.aiConfig.crownAutoConfirm,
+              viewModel.voicePhase == .idle,
               !anySheetPresented,
               !viewModel.petState.isHibernating,
               !viewModel.petState.isSleeping else {
@@ -234,10 +239,15 @@ struct WatchMainView: View {
 
             // Clean borderless edge-to-edge Kawaii Bunny stage (exact visualization look!)
             ZStack {
-                // Gentle floating pink pixel hearts on left & right of bunny (just like the visualization!)
+                // Gentle floating pink pixel hearts on left & right of bunny
                 ambientHeartsOverlay(width: width)
 
-                // Large crisp 48x48 delicate pixel-art Bunny or Turtle
+                // Pulsing glowing violet sound-wave rings when listening in-place to the child!
+                if viewModel.voicePhase != .idle {
+                    voiceListeningHalo
+                }
+
+                // Large crisp 48x48 delicate pixel-art Bunny, Turtle, or Kitty
                 ZStack {
                     KawaiiBunnyView(
                         species: viewModel.aiConfig.petSpecies,
@@ -289,12 +299,12 @@ struct WatchMainView: View {
                     }
                 }
 
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     ForEach(WatchCarouselAction.allCases) { item in
                         let active = (item == selectedAction)
-                        KawaiiIconView(kawaiiIconKind(for: item), size: active ? 18 : 14)
-                            .opacity(active ? 1.0 : 0.78)
-                            .padding(3)
+                        KawaiiIconView(kawaiiIconKind(for: item), size: active ? 17 : 13)
+                            .opacity(active ? 1.0 : 0.80)
+                            .padding(2)
                             .background(
                                 Circle()
                                     .fill(active ? Color(red: 1.0, green: 0.56, blue: 0.76).opacity(0.32) : Color.clear)
@@ -313,10 +323,36 @@ struct WatchMainView: View {
         case .pet: return .heart
         case .feed: return .apple
         case .miniGame: return .star
+        case .story: return .book
         case .chat: return .mic
         case .clean: return .bubble
         case .settings: return .gear
         }
+    }
+
+    @ViewBuilder
+    private var voiceListeningHalo: some View {
+        let pulseScale: CGFloat = viewModel.voicePhase == .listening
+            ? (1.0 + viewModel.micLevel * 0.35)
+            : (viewModel.spriteFrame == 0 ? 1.08 : 0.94)
+        let ringColor: Color = viewModel.voicePhase == .listening
+            ? Color(red: 0.72, green: 0.50, blue: 1.0)
+            : Color(red: 1.0, green: 0.78, blue: 0.38)
+        ZStack {
+            Circle()
+                .stroke(ringColor.opacity(0.45), lineWidth: 3)
+                .frame(width: 96, height: 96)
+                .scaleEffect(pulseScale)
+            Circle()
+                .stroke(ringColor.opacity(0.25), lineWidth: 2)
+                .frame(width: 112, height: 112)
+                .scaleEffect(pulseScale * 1.06)
+            if viewModel.voicePhase == .listening {
+                KawaiiIconView(.mic, size: 18)
+                    .offset(x: 44, y: -32)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: pulseScale)
     }
 
     @ViewBuilder

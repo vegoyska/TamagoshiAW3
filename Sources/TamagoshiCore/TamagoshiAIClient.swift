@@ -400,4 +400,137 @@ public enum TamagoshiAIClient {
             status: .fallbackOffline(errorSummary: lastError.shortDescriptionPL)
         )
     }
+
+    /// Builds a native Gemini multimodal audio request (`inline_data` with `audio/mp4`)
+    /// so the Watch can listen in-place without opening the system dictation screen!
+    public static func buildAudioURLRequest(
+        config: AIConfig,
+        petState: PetState,
+        audioData: Data,
+        mimeType: String = "audio/mp4",
+        modelOverride: String? = nil,
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current
+    ) throws -> URLRequest {
+        let geminiKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        guard !geminiKey.isEmpty else {
+            throw AIClientError.notConfigured
+        }
+        guard !audioData.isEmpty else {
+            throw AIClientError.invalidResponse("Puste nagranie audio")
+        }
+
+        var cleanModel = (modelOverride ?? config.geminiModel).trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanModel.hasPrefix("models/") {
+            cleanModel = String(cleanModel.dropFirst("models/".count))
+        }
+        if cleanModel.isEmpty {
+            cleanModel = "gemini-2.5-flash"
+        }
+        let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
+        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent"
+        guard let url = URL(string: urlString) else {
+            throw AIClientError.invalidURL(urlString)
+        }
+
+        let systemPrompt = buildSystemPrompt(config: config, petState: petState, now: now, calendar: calendar)
+        let promptInstruction = "Dziecko (6 lat) zadało Ci właśnie pytanie głosowe w załączonym nagraniu audio. Odpowiedz ZAWSZE po polsku, bardzo ciepło, bajkowo i krótko (maksymalnie 1-2 proste zdania) w swojej roli zwierzaka (\(config.petSpecies.displayNamePL) \(config.petSpecies.defaultNamePL)). Jeśli w nagraniu była cisza, powiedz miło że słabo słyszałeś i poproś żeby powiedzieć głośniej."
+
+        let parts: [[String: Any]] = [
+            ["text": promptInstruction],
+            [
+                "inline_data": [
+                    "mime_type": mimeType,
+                    "data": audioData.base64EncodedString()
+                ]
+            ]
+        ]
+        let payload: [String: Any] = [
+            "system_instruction": [
+                "parts": [["text": systemPrompt]]
+            ],
+            "contents": [
+                [
+                    "role": "user",
+                    "parts": parts
+                ]
+            ],
+            "generationConfig": [
+                "maxOutputTokens": maxOutputTokens,
+                "temperature": 0.85
+            ] as [String: Any]
+        ]
+
+        var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(geminiKey, forHTTPHeaderField: "x-goog-api-key")
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
+        return req
+    }
+
+    /// Sends recorded Watch microphone audio directly to Gemini over Wi-Fi and returns a spoken Polish answer.
+    public static func sendAudioChat(
+        config: AIConfig,
+        petState: PetState,
+        audioData: Data,
+        mimeType: String = "audio/mp4",
+        now: Date = Date(),
+        calendar: Calendar = Calendar.current,
+        session: URLSession = TamagoshiAIClient.directWiFiSession
+    ) async -> AIExchangeResult {
+        let geminiKey = config.trimmedGeminiKey.isEmpty ? config.trimmedAPIKey : config.trimmedGeminiKey
+        guard !geminiKey.isEmpty else {
+            return AIExchangeResult(
+                replyText: "Dodaj klucz Gemini na telefonie, a odpowiem na każde Twoje pytanie!",
+                moodDelta: 0,
+                isFromAI: false,
+                status: .unconfigured
+            )
+        }
+
+        let candidates = ["gemini-2.5-flash", "gemini-2.0-flash"]
+        var lastError: AIClientError = .networkFailure("brak sieci")
+
+        for modelName in candidates {
+            do {
+                let req = try buildAudioURLRequest(
+                    config: config,
+                    petState: petState,
+                    audioData: audioData,
+                    mimeType: mimeType,
+                    modelOverride: modelName,
+                    now: now,
+                    calendar: calendar
+                )
+                let (data, response) = try await session.data(for: req)
+                guard let httpResponse = response as? HTTPURLResponse else {
+                    throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
+                }
+                let parsed = try parseAIResponse(provider: .gemini, data: data, httpStatus: httpResponse.statusCode)
+                return AIExchangeResult(
+                    replyText: parsed.text,
+                    moodDelta: parsed.moodDelta,
+                    isFromAI: true,
+                    status: .okOnline(providerLabel: "Gemini")
+                )
+            } catch let err as AIClientError {
+                lastError = err
+                if case .httpError(let code, _) = err, code == 404 {
+                    continue
+                }
+                break
+            } catch {
+                lastError = .networkFailure(error.localizedDescription)
+                break
+            }
+        }
+
+        return AIExchangeResult(
+            replyText: "Ojej, uciekło mi Wi-Fi! Ale i tak bardzo Cię lubię, spróbujmy jeszcze raz!",
+            moodDelta: 0,
+            isFromAI: false,
+            status: .fallbackOffline(errorSummary: lastError.shortDescriptionPL)
+        )
+    }
 }
