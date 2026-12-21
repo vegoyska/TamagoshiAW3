@@ -1,5 +1,37 @@
 import Foundation
 
+public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
+    case bunny
+    case turtle
+    case kitty
+
+    public var id: String { return rawValue }
+
+    public var displayNamePL: String {
+        switch self {
+        case .bunny: return "Króliczek"
+        case .turtle: return "Żółwik"
+        case .kitty: return "Kicia Kocia"
+        }
+    }
+
+    public var defaultNamePL: String {
+        switch self {
+        case .bunny: return "Puszek"
+        case .turtle: return "Tuptuś"
+        case .kitty: return "Kicia"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .bunny: return "🐰"
+        case .turtle: return "🐢"
+        case .kitty: return "🐱"
+        }
+    }
+}
+
 public enum PetStage: String, Codable, CaseIterable, Equatable {
     case egg
     case baby
@@ -101,8 +133,8 @@ public struct PetState: Codable, Equatable {
     public var lastPoopCheckAt: Date
 
     public init(
-        name: String = "Piksel",
-        stage: PetStage = .egg,
+        name: String = "Puszek",
+        stage: PetStage = .baby,
         hunger: Double = 80.0,
         happiness: Double = 80.0,
         energy: Double = 85.0,

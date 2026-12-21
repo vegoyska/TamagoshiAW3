@@ -39,15 +39,15 @@ struct HostContentView: View {
                     HStack(spacing: 16) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 12)
-                                .fill(Color(red: 0.06, green: 0.11, blue: 0.09))
+                                .fill(Color(red: 0.22, green: 0.11, blue: 0.19))
                                 .frame(width: 84, height: 84)
-                            PixelSpriteView(
-                                grid: PixelSprites.spriteGrid(
-                                    for: previewState.stage,
-                                    mood: previewState.currentMood,
-                                    frame: spriteFrame
-                                ),
-                                size: 68
+                            KawaiiBunnyView(
+                                species: config.petSpecies,
+                                stage: previewState.stage,
+                                mood: previewState.currentMood,
+                                animation: .idle,
+                                frame: spriteFrame,
+                                size: 74
                             )
                         }
 
@@ -66,6 +66,13 @@ struct HostContentView: View {
                         }
                     }
                     .padding(.vertical, 4)
+
+                    Picker("Wybierz zwierzaka", selection: $config.petSpecies) {
+                        ForEach(PetSpecies.allCases) { sp in
+                            Text("\(sp.icon) \(sp.displayNamePL)").tag(sp)
+                        }
+                    }
+                    .pickerStyle(SegmentedPickerStyle())
                 }
 
                 Section(header: Text("1. Wybierz Aktywny Mózg AI")) {

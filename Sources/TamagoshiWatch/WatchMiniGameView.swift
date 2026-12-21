@@ -3,6 +3,7 @@ import WatchKit
 
 /// Cute zero-text star & heart catcher mini-game controlled smoothly with Digital Crown!
 struct WatchMiniGameView: View {
+    let species: PetSpecies
     let onFinish: (Int) -> Void
 
     @State private var playerLane: Int = 1 // 0, 1, 2
@@ -85,7 +86,7 @@ struct WatchMiniGameView: View {
     @ViewBuilder
     private func cellSymbol(row: Int, lane: Int) -> some View {
         if row == 4 && lane == playerLane {
-            Text("🐰")
+            Text(species.icon)
                 .font(.system(size: 15))
         } else if row == itemRow && lane == itemLane {
             Text(score % 2 == 0 ? "💖" : "⭐")

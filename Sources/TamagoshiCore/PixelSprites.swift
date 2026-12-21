@@ -1,7 +1,8 @@
 import Foundation
 
-/// Cute kawaii 16x16 retro pixel-art sprites & pastel palette designed for a 6-year-old.
-/// Rendered into a single CGImage via CoreGraphics for smooth 60 FPS on Apple Watch Series 3.
+/// High-detail 25x25 Kawaii Bunny pixel-art sprites & pastel icon set
+/// modeled directly after the pastel pink/plum Tamagotchi visualization.
+/// Rendered into a single CGImage via CoreGraphics for crisp 60 FPS on Apple Watch Series 3.
 public enum PixelSprites {
     public struct RGBAColor: Equatable {
         public let r: UInt8
@@ -19,18 +20,20 @@ public enum PixelSprites {
 
     public static func paletteColor(for char: Character) -> RGBAColor {
         switch char {
-        case "K": return RGBAColor(58, 34, 68, 255)    // Soft plum outline (warmer than harsh black)
-        case "P": return RGBAColor(255, 178, 214, 255) // Kawaii pastel pink body
-        case "W": return RGBAColor(255, 244, 248, 255) // Creamy pearl belly / highlight
-        case "L": return RGBAColor(214, 176, 255, 255) // Pastel lavender accent
-        case "M": return RGBAColor(156, 242, 224, 255) // Soft mint ribbon / ear inner
-        case "E": return RGBAColor(255, 255, 255, 255) // Big sparkly eye shine
-        case "D": return RGBAColor(42, 24, 52, 255)    // Dark pupil
-        case "R": return RGBAColor(255, 108, 158, 255) // Rosy blush & hearts
-        case "H": return RGBAColor(255, 68, 128, 255)  // Bright heart red-pink
-        case "Y": return RGBAColor(255, 222, 98, 255)  // Golden star / crown
-        case "C": return RGBAColor(132, 224, 255, 255) // Bubble / sky blue
-        case "B": return RGBAColor(168, 118, 82, 255)  // Cute cartoon poop brown
+        case "K": return RGBAColor(74, 30, 56, 255)    // Rich dark berry-plum outline
+        case "W": return RGBAColor(255, 240, 246, 255) // Creamy blush-white fur
+        case "S": return RGBAColor(250, 194, 218, 255) // Soft baby-pink fur shading
+        case "P": return RGBAColor(255, 146, 188, 255) // Pastel rose-pink (inner ears, icons)
+        case "R": return RGBAColor(255, 108, 158, 255) // Vibrant rosy cheeks / bow / heart
+        case "H": return RGBAColor(255, 134, 178, 255) // Candy pastel heart pink
+        case "L": return RGBAColor(255, 214, 232, 255) // Specular pink highlight
+        case "D": return RGBAColor(42, 18, 36, 255)    // Glossy deep plum-black eye
+        case "E": return RGBAColor(255, 255, 255, 255) // Crisp white eye sparkle
+        case "Y": return RGBAColor(255, 224, 126, 255) // Soft pastel gold crown / star
+        case "G": return RGBAColor(150, 230, 176, 255) // Cute mint apple leaf
+        case "C": return RGBAColor(160, 232, 255, 255) // Pastel sky bubble
+        case "M": return RGBAColor(214, 182, 255, 255) // Soft lavender accent
+        case "B": return RGBAColor(172, 122, 92, 255)  // Cute cartoon poop brown
         default:  return RGBAColor(0, 0, 0, 0)         // Transparent
         }
     }
@@ -44,7 +47,7 @@ public enum PixelSprites {
         let f = frame % 2
 
         if mood == .hibernating {
-            return f == 0 ? sleepyCloud0 : sleepyCloud1
+            return f == 0 ? bunnySleep0 : bunnySleep1
         }
         if stage == .egg {
             return animation == .petting || animation == .hugging
@@ -53,37 +56,33 @@ public enum PixelSprites {
         }
 
         switch animation {
-        case .petting, .hugging, .sendingHearts:
-            switch stage {
-            case .egg: return eggHappy
-            case .baby: return f == 0 ? babyHappy0 : babyHappy1
-            case .teen: return f == 0 ? teenHappy0 : teenHappy1
-            case .master: return f == 0 ? masterHappy0 : masterHappy1
-            }
+        case .petting, .sendingHearts:
+            return f == 0 ? bunnyHappy0 : bunnyHappy1
+        case .hugging:
+            return f == 0 ? bunnyHug0 : bunnyHug1
         case .eating:
-            return f == 0 ? cuteEating0 : cuteEating1
+            return f == 0 ? bunnyEat0 : bunnyEat1
         case .bathing:
-            return f == 0 ? babyHappy0 : babyHappy1
+            return f == 0 ? bunnyHappy0 : bunnyHappy1
         case .knocking:
-            return f == 0 ? cuteKnock0 : cuteKnock1
+            return f == 0 ? bunnyKnock0 : bunnyKnock1
         case .sleeping:
-            return f == 0 ? cuteSleep0 : cuteSleep1
+            return f == 0 ? bunnySleep0 : bunnySleep1
         case .blinking:
-            switch stage {
-            case .egg: return eggFrame0
-            case .baby: return babyBlink
-            case .teen: return teenBlink
-            case .master: return masterBlink
-            }
+            return bunnyBlink
         case .idle:
             if mood == .sleepy {
-                return f == 0 ? cuteSleep0 : cuteSleep1
+                return f == 0 ? bunnySleep0 : bunnySleep1
             }
             switch stage {
-            case .egg: return f == 0 ? eggFrame0 : eggFrame1
-            case .baby: return f == 0 ? babyFrame0 : babyFrame1
-            case .teen: return f == 0 ? teenFrame0 : teenFrame1
-            case .master: return f == 0 ? masterFrame0 : masterFrame1
+            case .egg:
+                return f == 0 ? eggFrame0 : eggFrame1
+            case .baby:
+                return f == 0 ? bunnyIdle0 : bunnyIdle1
+            case .teen:
+                return f == 0 ? bunnyRibbon0 : bunnyRibbon1
+            case .master:
+                return f == 0 ? bunnyCrown0 : bunnyCrown1
             }
         }
     }
@@ -93,43 +92,51 @@ public enum PixelSprites {
         return spriteGrid(for: stage, mood: mood, animation: mood == .sleepy ? .sleeping : .idle, frame: frame)
     }
 
-    // MARK: - 8x8 Cute Props
+    // MARK: - 8x8 & 5x5 Floating Pastel Props (matching visualization)
     public static let heartSprite8x8: [String] = [
         "........",
         ".HH..HH.",
-        "HEHHHRHH",
-        "HHHHHHHH",
+        "HLHHHHHH",
+        "HHLHHHHH",
         ".HHHHHH.",
         "..HHHH..",
         "...HH...",
         "........"
     ]
 
+    public static let miniHeartSprite5x5: [String] = [
+        ".H.H.",
+        "HLHHH",
+        "HHHHH",
+        ".HHH.",
+        "..H.."
+    ]
+
     public static let sparkleSprite8x8: [String] = [
-        "...Y....",
-        "...Y....",
-        "..YYY...",
-        "YYYYYYY.",
-        "..YYY...",
-        "...Y....",
-        "...Y....",
+        "...L....",
+        "...L....",
+        "..LLL...",
+        "LLLELLL.",
+        "..LLL...",
+        "...L....",
+        "...L....",
         "........"
     ]
 
     public static let cupcakeSprite8x8: [String] = [
-        "...HH...",
-        "..PPPP..",
-        ".PPWWPP.",
-        "PPPPPPPP",
-        ".YYYYYY.",
-        ".YKYKYK.",
+        "...GG...",
+        "..KGGK..",
+        ".KPLLPK.",
+        "KPLPPPPK",
+        "KPPPPPPK",
+        ".KPRRPK.",
         "..KKKK..",
         "........"
     ]
 
     public static let bubbleSprite8x8: [String] = [
         "..CCCC..",
-        ".CEWWCC.",
+        ".CEELCC.",
         "CE....CC",
         "C......C",
         "C......C",
@@ -139,515 +146,661 @@ public enum PixelSprites {
     ]
 
     public static let poopSprite8x8: [String] = [
-        "...BB...",
-        "..BBBB..",
-        "..BBBB..",
-        ".BBBBBB.",
-        ".BBEBBB.",
-        "BBBBBBBB",
-        "BBBBBBBB",
-        ".KKKKKK."
+        "...KK...",
+        "..KBBK..",
+        ".KBBBBK.",
+        "KBBWBBBK",
+        "KBBBBBBK",
+        "KBBBBBBK",
+        ".KKKKKK.",
+        "........"
     ]
 
-    // MARK: - Pastel Heart Egg (16x16)
+    // MARK: - 10x10 Bottom Bar Pastel Pixel Icons (matching visualization!)
+    public static let iconHeart10x10: [String] = [
+        "..........",
+        ".HHH..HHH.",
+        "HLLHHHHHHH",
+        "HLHHHHHHHH",
+        "HHHHHHHHHH",
+        ".HHHHHHHH.",
+        "..HHHHHH..",
+        "...HHHH...",
+        "....HH....",
+        ".........."
+    ]
+
+    public static let iconApple10x10: [String] = [
+        ".....GG...",
+        "....GG....",
+        "..PP..PP..",
+        ".PLPPPPPP.",
+        "PLPPPPPPPP",
+        "PPPPPPPPPP",
+        "PPPPPPPPPP",
+        ".PPPPPPPP.",
+        "..PP..PP..",
+        ".........."
+    ]
+
+    public static let iconStar10x10: [String] = [
+        "....HH....",
+        "....HH....",
+        "...HLLH...",
+        "HHHLLLLHHH",
+        ".HHHHHHHH.",
+        "..HHHHHH..",
+        "..HHHHHH..",
+        ".HHH..HHH.",
+        ".HH....HH.",
+        ".........."
+    ]
+
+    public static let iconMic10x10: [String] = [
+        "...HHHH...",
+        "..HLLLLH..",
+        "..HLHHHL..",
+        "..HHHHHH..",
+        "..HHHHHH..",
+        ".H.HHHH.H.",
+        ".H..HH..H.",
+        "..HHHHHH..",
+        "....HH....",
+        "..HHHHHH.."
+    ]
+
+    public static let iconBubble10x10: [String] = [
+        "...HHHH...",
+        ".HHLLLLHH.",
+        ".HL....HH.",
+        "HH......HH",
+        "HH......HH",
+        "HH....L.HH",
+        ".HH....HH.",
+        ".HHHHHHHH.",
+        "...HHHH...",
+        ".........."
+    ]
+
+    public static let iconGear10x10: [String] = [
+        "....HH....",
+        ".H..HH..H.",
+        ".HHHHHHHH.",
+        "..HH..HH..",
+        "HHH....HHH",
+        "HHH....HHH",
+        "..HH..HH..",
+        ".HHHHHHHH.",
+        ".H..HH..H.",
+        "....HH...."
+    ]
+
+    // MARK: - 25x25 EXACT Kawaii Pixel Bunny (center col = 12, perfect symmetry!)
+    private static let bunnyIdle0: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWPPK.....KPPWK.....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        ".....KWWSSWWWWWSSWWK.....",
+        "....KWKWWWWWWWWWWWKWK....",
+        "....KWWKWWWSWWSWWKWWKK...",
+        ".....KKWWWWWWWWWWWKKWWK..",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    private static let bunnyIdle1: [String] = [
+        ".........................",
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        "....KWWKSSWWWWWSSKWWK....",
+        "....KWWKWWWWWWWWWKWWK....",
+        ".....KKWWWWWWWWWWWKKWK...",
+        "......KWWWSWWWSWWWKWWWK..",
+        "......KSSSSSSSSSSSKKKK...",
+        "......KSSKK...KKSSK......",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    private static let bunnyBlink: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWPPK.....KPPWK.....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "..KWWWDDDWWWWWWWDDDWWWK..",
+        "..KWWWWWWWWWKWWWWWWWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        ".....KWWSSWWWWWSSWWK.....",
+        "....KWKWWWWWWWWWWWKWK....",
+        "....KWWKWWWSWWSWWKWWKK...",
+        ".....KKWWWWWWWWWWWKKWWK..",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    // Super sweet happy petting (^ w ^) with bouncing ears!
+    private static let bunnyHappy0: [String] = [
+        ".....KK...........KK.....",
+        "....KWWK.........KWWK....",
+        "...KWPPWK.......KWPPWK...",
+        "...KWPRWK.......KWRPWK...",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWPPK.....KPPWK.....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWKWWWDWDWWWK..",
+        "..KWRRRWWWKWWWKWWWRRRWK..",
+        "..KSPRRWWWWKWKWWWWRRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        "...KWWKKSSWWWWWSSKKWWK...",
+        "...KWWKWWWWWWWWWWWKWWK...",
+        "....KKWWWWWWWWWWWWWKK....",
+        ".....KWWWWWWWWWWWWWKK....",
+        ".....KSSSSSSSSSSSSSKWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        ".........................",
+        "........................."
+    ]
+
+    private static let bunnyHappy1: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWKWWWDWDWWWK..",
+        "..KWRRRWWWWKRRKWWWRRRWK..",
+        "..KSPRRWWWWKKKKWWWRRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        "..KWWKKKSSWWWWWSSKKKWWK..",
+        "..KWWKWWWWWWWWWWWWWKWWK..",
+        "...KK.KWWWWWWWWWWWK.KK...",
+        "......KWWWWWWWWWWWKK.....",
+        "......KSSSSSSSSSSSKWWK...",
+        ".....KSSK.......KSSKK....",
+        "......KK.........KK......",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    // Big Hug! Arms wide open + giant rosy cheeks + floating heart!
+    private static let bunnyHug0: [String] = [
+        "......KK..HH.HH..KK......",
+        ".....KWWKHHHHHHHKWWK.....",
+        "....KWPPWKHHHHHKWPPWK....",
+        "....KWPRWK.HHH.KWRPWK....",
+        "....KWPPWK..H..KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWKWWWDWDWWWK..",
+        "..KWRRRWWWWKRRKWWWRRRWK..",
+        "..KSPRRWWWWKKKKWWWRRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        ".KKKKKSSWWWWWWWWWSSKKKKK.",
+        "KWWWWKWWWWWWWWWWWWWKWWWWK",
+        "KWWWSSWWWWWWWWWWWWWSSWWWK",
+        ".KKKK.KWWWWWWWWWWWK.KKKK.",
+        "......KWWWSWWWSWWWKWWK...",
+        "......KSSSSSSSSSSSKWWK...",
+        "......KSSKK...KKSSKKK....",
+        ".......KK.......KK.......",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    private static let bunnyHug1: [String] = [
+        ".....KK..HHH.HHH..KK.....",
+        "....KWWKHHHHHHHHHKWWK....",
+        "...KWPPWKHHHHHHHKWPPWK...",
+        "....KWPRWKHHHHHKWRPWK....",
+        "....KWPPWK.HHH.KWPPWK....",
+        ".....KWSSKK.H.KKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWKWWWDWDWWWK..",
+        "..KWRRRWWWWKRRKWWWRRRWK..",
+        "..KSPRRWWWWKKKKWWWRRPSK..",
+        ".KKKKSSWWWWWWWWWWWSSKKKK.",
+        "KWWWWKKSSWWWWWWWSSKKWWWWK",
+        "KWWWSSWWWWWWWWWWWWWSSWWWK",
+        ".KKKK.KWWWWWWWWWWWK.KKKK.",
+        "......KWWWWWWWWWWWKK.....",
+        "......KSSSSSSSSSSSKWWK...",
+        ".....KSSK.......KSSKK....",
+        "......KK.........KK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    // Knocking playfully on the screen glass (cute pink paw pads pressed forward!)
+    private static let bunnyKnock0: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRRWWWKWWWKWWWRRRWK..",
+        "..KSPRWWWWWKRRKWWWWRPSK..",
+        "...KSSWWWWWKKKKWWWWSSK...",
+        "..KKKKSSWWWWWWWWWSSKKKK..",
+        ".KWPPWKWWWWWWWWWWWKWPWWK.",
+        ".KWWWWKWWWWWWWWWWWKWWWWK.",
+        "..KKKKKWWWWWWWWWWWKKKKK..",
+        "......KWWWSWWWSWWWKWWK...",
+        "......KSSSSSSSSSSSKWWK...",
+        "......KSSKK...KKSSKKK....",
+        ".......KK.......KK.......",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    private static let bunnyKnock1: [String] = [
+        ".....KK...........KK.....",
+        "....KWWK.........KWWK....",
+        "...KWPPWK.......KWPPWK...",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRRWWWKWWWKWWWRRRWK..",
+        "..KSPRWWWWWKRRKWWWWRPSK..",
+        ".KKKKSSWWWWWWWWWWWSSKKKK.",
+        "KWPPWKSSWWWWWWWWWSSKWPPWK",
+        "KWWWWKWWWWWWWWWWWWWKWWWWK",
+        ".KKKK.KWWWWWWWWWWWK.KKKK.",
+        "......KWWWSWWWSWWWKWWK...",
+        "......KSSSSSSSSSSSKWWK...",
+        "......KSSKK...KKSSKKK....",
+        ".......KK.......KK.......",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    // Eating happy munch with pink apple!
+    private static let bunnyEat0: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWWWWDWWDWWWK..",
+        "..KWRRRWWWWKKKKWWWRRRWK..",
+        "..KSPRWWWWKRRRRKWWWRPSK..",
+        "...KSSWWWWKRRRRKWWWSSK...",
+        "....KKSSWWWKKKKWWWSSKK...",
+        ".....KWWSSWWGGWWSSWWK....",
+        "....KWWKWWKPLPPKWWKWWK...",
+        "....KWWKWWKPPPPKWWKWWKK..",
+        ".....KKWWWWKKKKWWWWKKWWK.",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    private static let bunnyEat1: [String] = [
+        ".........................",
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPPWK.....KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWWDWWWWWWWWWDWWWK...",
+        "..KWWWDWDWWWWWWWDWDWWWK..",
+        "..KWWWDWWDWWKWWWDWDWWWK..",
+        "..KWRRRWWWKWWWKWWWRRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        ".....KWWSSWWWWWSSWWK.....",
+        "....KWWKWWWWWWWWWKWWK....",
+        ".....KKWWWSWWWSWWWKKWWK..",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    // Peaceful Sleeping Bunny (curled cozy with floppy ears!)
+    private static let bunnySleep0: [String] = [
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".....KKKK.......KKKK.....",
+        "....KWWWWKKKKKKKWWWWK....",
+        "...KWPPWWWWWWWWWWWPPWK...",
+        "...KWPRWWWWWWWWWWWPRWK...",
+        "..KKWPPWWWWWWWWWWWPPWKK..",
+        "..KWWWWWWWWWWWWWWWWWWWK..",
+        "..KWWWDWWDWWWWWDWWDWWWK..",
+        "..KWWWWDDWWWWWWWDDWWWWK..",
+        "..KWRRWWWWWKWKWWWWWRRWK..",
+        "..KSSWWWWWWWWWWWWWWWSSK..",
+        "...KKSSWWWWWWWWWWWSSKK...",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWSSWWWWWWWWWSSWWK...",
+        "....KKSSSSSSSSSSSSSKK....",
+        "......KKKKKKKKKKKKK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    private static let bunnySleep1: [String] = [
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".....KKKK.......KKKK.....",
+        "....KWWWWKKKKKKKWWWWK....",
+        "...KWPPWWWWWWWWWWWPPWK...",
+        "...KWPRWWWWWWWWWWWPRWK...",
+        "..KKWPPWWWWWWWWWWWPPWKK..",
+        "..KWWWWWWWWWWWWWWWWWWWK..",
+        "..KWWWDWWDWWWWWDWWDWWWK..",
+        "..KWWWWDDWWWWWWWDDWWWWK..",
+        "..KWRRWWWWWKWKWWWWWRRWK..",
+        "..KSSWWWWWWWWWWWWWWWSSK..",
+        "...KKSSWWWWWWWWWWWSSKK...",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWSSWWWWWWWWWSSWWK...",
+        "....KKSSSSSSSSSSSSSKK....",
+        "......KKKKKKKKKKKKK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
+    ]
+
+    // Teen Evolution: Exact Kawaii Bunny + Cute Pink Bow Ribbon!
+    private static let bunnyRibbon0: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        "....KWPRWK.RRR.KWRPWK....",
+        "....KWPPWKRRRRRKWPPWK....",
+        ".....KWPPK.RRR.KPPWK.....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        ".....KWWSSWWWWWSSWWK.....",
+        "....KWKWWWWWWWWWWWKWK....",
+        "....KWWKWWWSWWSWWKWWKK...",
+        ".....KKWWWWWWWWWWWKKWWK..",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    private static let bunnyRibbon1: [String] = [
+        ".........................",
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.RRR.KWRPWK....",
+        "....KWPRWKRRRRRKWRPWK....",
+        "....KWPPWK.RRR.KWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        "....KWWKSSWWWWWSSKWWK....",
+        "....KWWKWWWWWWWWWKWWK....",
+        ".....KKWWWWWWWWWWWKKWK...",
+        "......KWWWSWWWSWWWKWWWK..",
+        "......KSSSSSSSSSSSKKKK...",
+        "......KSSKK...KKSSK......",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    // Master Evolution: Exact Kawaii Bunny + Tiny Golden Princess Crown!
+    private static let bunnyCrown0: [String] = [
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWKY.Y.YKWPRWK....",
+        "....KWPRWKYYYYYKWRPWK....",
+        "....KWPPWKYRYRYKWPPWK....",
+        ".....KWPPKYYYYYKPPWK.....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        ".....KWWSSWWWWWSSWWK.....",
+        "....KWKWWWWWWWWWWWKWK....",
+        "....KWWKWWWSWWSWWKWWKK...",
+        ".....KKWWWWWWWWWWWKKWWK..",
+        "......KSSSSSSSSSSSKWWWK..",
+        "......KSSKK...KKSSKKKK...",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    private static let bunnyCrown1: [String] = [
+        ".........................",
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWKY.Y.YKWPRWK....",
+        "....KWPRWKYYYYYKWRPWK....",
+        "....KWPPWKYRYRYKWPPWK....",
+        ".....KWSSKKKKKKKSSWK.....",
+        "....KWWWWWWWWWWWWWWWK....",
+        "...KWWWWWWWWWWWWWWWWWK...",
+        "...KWWDDDWWWWWWWDDDWWK...",
+        "..KWWWDEDWWWWWWWDEDWWWK..",
+        "..KWWWDDDWWWKWWWDDDWWWK..",
+        "..KWRRWWWWKWWWKWWWWRRWK..",
+        "..KSPRWWWWWKWKWWWWWRPSK..",
+        "...KSSWWWWWWWWWWWWWSSK...",
+        "....KKSSWWWWWWWWWSSKK....",
+        "....KWWKSSWWWWWSSKWWK....",
+        "....KWWKWWWWWWWWWKWWK....",
+        ".....KKWWWWWWWWWWWKKWK...",
+        "......KWWWSWWWSWWWKWWWK..",
+        "......KSSSSSSSSSSSKKKK...",
+        "......KSSKK...KKSSK......",
+        ".......KK.......KK.......",
+        "........................."
+    ]
+
+    // Cute Pastel Egg with Bunny Ears peeking out
     private static let eggFrame0: [String] = [
-        "................",
-        "......KKKK......",
-        "....KKWWWWKK....",
-        "...KWWPPPPWWK...",
-        "..KWPPPPPPPPWK..",
-        "..KPPPHPPPHPPK..",
-        ".KPPPHHHPHHHPPK.",
-        ".KPPPPHHHHHPPPK.",
-        ".KPPPPPHHHPPPPK.",
-        ".KPPPPPPHPPPPPK.",
-        "..KPPPPPPPPPPK..",
-        "..KPPYPPPPYPPK..",
-        "...KKPPPPPPKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................"
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        ".....KWPPK.....KPPWK.....",
+        "......KKKKKKKKKKKKK......",
+        ".....KLLLLLLLLLLLLLK.....",
+        "....KLLWWWWWWWWWWWLLK....",
+        "...KLLWWWWWWWWWWWWWLLK...",
+        "...KLWWWHHWWWWWWHHWWLK...",
+        "..KLLWWHHHHWWWWHHHHWLLK..",
+        "..KLLWWWHHWWWWWWHHWWLLK..",
+        "..KLLWWWWWWWWWWWWWWWLLK..",
+        "..KSSWWWWWWWPPWWWWWWWSSK.",
+        "..KSSWWWWWPPPPPPWWWWWSSK.",
+        "..KSSWWWPPPPPPPPPPWWWSSK.",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "....KSSPPPPPPPPPPPPSSK...",
+        ".....KKSSPPPPPPPPSSKK....",
+        ".......KKKKKKKKKKKK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
     ]
 
     private static let eggFrame1: [String] = [
-        "................",
-        ".....KKKKKK.....",
-        "...KKWWWWWWKK...",
-        "..KWWPPPPPPWWK..",
-        ".KWPPPPPPPPPPWK.",
-        ".KPPPPHPPPHPPPK.",
-        ".KPPPHHHPHHHPPK.",
-        ".KPPPPHHHHHPPPK.",
-        ".KPPPPPHHHPPPPK.",
-        "..KPPPPPHPPPPK..",
-        "..KPPYPPPPYPPK..",
-        "...KKPPPPPPKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................"
+        ".........................",
+        "......KK.........KK......",
+        ".....KWWK.......KWWK.....",
+        "....KWPPWK.....KWPPWK....",
+        "....KWPRWK.....KWRPWK....",
+        ".....KWPPKKKKKKKPPWK.....",
+        ".....KLLLLLLLLLLLLLK.....",
+        "....KLLWWWWWWWWWWWLLK....",
+        "...KLLWWWWWWWWWWWWWLLK...",
+        "...KLWWWHHWWWWWWHHWWLK...",
+        "..KLLWWHHHHWWWWHHHHWLLK..",
+        "..KLLWWWHHWWWWWWHHWWLLK..",
+        "..KLLWWWWWWWWWWWWWWWLLK..",
+        "..KSSWWWWWWWPPWWWWWWWSSK.",
+        "..KSSWWWWWPPPPPPWWWWWSSK.",
+        "..KSSWWWPPPPPPPPPPWWWSSK.",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "....KSSPPPPPPPPPPPPSSK...",
+        ".....KKSSPPPPPPPPSSKK....",
+        ".......KKKKKKKKKKKK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
     ]
 
     private static let eggHappy: [String] = [
-        "...H........H...",
-        "..HHH.KKKK.HHH..",
-        "...HKKWWWWKKH...",
-        "...KWWPPPPWWK...",
-        "..KWPPPPPPPPWK..",
-        "..KPPPHPPPHPPK..",
-        ".KPPPHHHPHHHPPK.",
-        ".KPPPPHHHHHPPPK.",
-        ".KPPPPPHHHPPPPK.",
-        "..KPPPPPHPPPPK..",
-        "...KKPPPPPPKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Kawaii Baby Puff (16x16)
-    private static let babyFrame0: [String] = [
-        "................",
-        "...KK......KK...",
-        "..KPPK....KPPK..",
-        "..KPMKKKKKKMPK..",
-        "..KPPWWWWWWPPK..",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPEEKPPPEEKPK.",
-        ".KPPDDKPPPDDKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPPKKPPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        "....KK....KK....",
-        "................",
-        "................"
-    ]
-
-    private static let babyFrame1: [String] = [
-        "...KK......KK...",
-        "..KPPK....KPPK..",
-        "..KPMKKKKKKMPK..",
-        "..KPPWWWWWWPPK..",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPEEKPPPEEKPK.",
-        ".KPPDDKPPPDDKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "..KKPWWWWWWPKK..",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let babyBlink: [String] = [
-        "................",
-        "...KK......KK...",
-        "..KPPK....KPPK..",
-        "..KPMKKKKKKMPK..",
-        "..KPPWWWWWWPPK..",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKKKPPPKKKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPPKKPPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        "....KK....KK....",
-        "................",
-        "................"
-    ]
-
-    private static let babyHappy0: [String] = [
-        "..HH........HH..",
-        ".HHHH......HHHH.",
-        "..HHK.KKKK.KHH..",
-        "..KPMKWWWWKMPK..",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKPKPPKPKPPK.",
-        ".KPK..KPPK..KPK.",
-        ".KPRRPPPPPPRRPK.",
-        ".KPPPPKHHKPPPPK.",
-        ".KPKPWWWWWWPKPK.",
-        "..KK.KPPPPK.KK..",
-        ".....KK..KK.....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let babyHappy1: [String] = [
-        "....H......H....",
-        "...KK.Y..Y.KK...",
-        "..KPPK....KPPK..",
-        "..KPMKKKKKKMPK..",
-        ".KPPPPWWWWPPPPK.",
-        ".KPPKPKPPKPKPPK.",
-        ".KPK..KPPK..KPK.",
-        ".KPRRPPPPPPRRPK.",
-        ".KPPPKHHHHKPPPK.",
-        "..KPPWWWWWWPPK..",
-        ".KPK.KPPPPK.KPK.",
-        ".KK..KK..KK..KK.",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Kawaii Teen Bunny-Cat with Bow (16x16)
-    private static let teenFrame0: [String] = [
-        "...KK..HH..KK...",
-        "..KLPKHHHHKPLK..",
-        "..KLMK.HH.KMLK..",
-        "..KLLKKKKKKLLK..",
-        ".KLLLLWWWWLLLLK.",
-        ".KLLEEKLLLEEKLLK",
-        ".KLLDDKLLLDDKLLK",
-        ".KLRLLLLLLLLRLK.",
-        ".KLLLLPKKPLLLLK.",
-        "..KLLWWWWWWLLK..",
-        ".KPKLLWWWWLLKPK.",
-        ".KK.KLLLLLLK.KK.",
-        "....KLL..LLK....",
-        "....KKK..KKK....",
-        "................",
-        "................"
-    ]
-
-    private static let teenFrame1: [String] = [
-        "..KK...HH...KK..",
-        ".KLPK.HHHH.KPLK.",
-        "..KLMK.HH.KMLK..",
-        "..KLLKKKKKKLLK..",
-        ".KLLLLWWWWLLLLK.",
-        ".KLLEEKLLLEEKLLK",
-        ".KLLDDKLLLDDKLLK",
-        ".KLRLLLLLLLLRLK.",
-        ".KLLLLKHHKLLLLK.",
-        ".KPKLLWWWWLLKPK.",
-        "..K.KLLLLLLK.K..",
-        "....KLLLLLLK....",
-        "...KLL....LLK...",
-        "...KKK....KKK...",
-        "................",
-        "................"
-    ]
-
-    private static let teenBlink: [String] = [
-        "...KK..HH..KK...",
-        "..KLPKHHHHKPLK..",
-        "..KLMK.HH.KMLK..",
-        "..KLLKKKKKKLLK..",
-        ".KLLLLWWWWLLLLK.",
-        ".KLLLLLLLLLLLLK.",
-        ".KLLKKKLLLKKKLLK",
-        ".KLRLLLLLLLLRLK.",
-        ".KLLLLPKKPLLLLK.",
-        "..KLLWWWWWWLLK..",
-        ".KPKLLWWWWLLKPK.",
-        ".KK.KLLLLLLK.KK.",
-        "....KLL..LLK....",
-        "....KKK..KKK....",
-        "................",
-        "................"
-    ]
-
-    private static let teenHappy0: [String] = [
-        ".HHKK..HH..KKHH.",
-        "..KLPKHHHHKPLK..",
-        "..KLMK.HH.KMLK..",
-        "..KLLKKKKKKLLK..",
-        ".KLLLLWWWWLLLLK.",
-        ".KLLKLKLLKLKLLK.",
-        ".KLK..KLLK..KLK.",
-        ".KLRRLLLLLLRRLK.",
-        ".KLLLLKHHKLLLLK.",
-        ".KPKLLWWWWLLKPK.",
-        ".KK.KLLLLLLK.KK.",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let teenHappy1: [String] = [
-        "...KK.YHHY.KK...",
-        "..KLPKHHHHKPLK..",
-        "..KLMK.HH.KMLK..",
-        "..KLLKKKKKKLLK..",
-        ".KLLLLWWWWLLLLK.",
-        ".KLLKLKLLKLKLLK.",
-        ".KLK..KLLK..KLK.",
-        ".KLRRLLLLLLRRLK.",
-        ".KLLLKHHHHKLLLK.",
-        "..KLLLWWWWLLLK..",
-        ".KPK.KLLLLK.KPK.",
-        ".KK..KK..KK..KK.",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Kawaii Master Unicorn-Princess (16x16)
-    private static let masterFrame0: [String] = [
-        "....Y..YY..Y....",
-        "....YYYYYYYY....",
-        "..KKK.KKKK.KKK..",
-        ".KPMKKWWWWKKMPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPEEKPPPEEKPK.",
-        ".KPPDDKPPPDDKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWHHWWPPK..",
-        ".KYKPPWWWWPPKYK.",
-        ".KK.KPPPPPPK.KK.",
-        "....KPP..PPK....",
-        "....KKK..KKK....",
-        "................",
-        "................"
-    ]
-
-    private static let masterFrame1: [String] = [
-        "...Y...YY...Y...",
-        "....YYYYYYYY....",
-        "..KKK.KKKK.KKK..",
-        ".KPMKKWWWWKKMPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPEEKPPPEEKPK.",
-        ".KPPDDKPPPDDKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPKHHHHKPPPK.",
-        ".KYKPPWWHWPPKYK.",
-        "..K.KPPPPPPK.K..",
-        "....KPPPPPPK....",
-        "...KPP....PPK...",
-        "...KKK....KKK...",
-        "................",
-        "................"
-    ]
-
-    private static let masterBlink: [String] = [
-        "....Y..YY..Y....",
-        "....YYYYYYYY....",
-        "..KKK.KKKK.KKK..",
-        ".KPMKKWWWWKKMPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKKKPPPKKKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWHHWWPPK..",
-        ".KYKPPWWWWPPKYK.",
-        ".KK.KPPPPPPK.KK.",
-        "....KPP..PPK....",
-        "....KKK..KKK....",
-        "................",
-        "................"
-    ]
-
-    private static let masterHappy0: [String] = [
-        ".HH.Y..YY..Y.HH.",
-        "....YYYYYYYY....",
-        "..KKK.KKKK.KKK..",
-        ".KPMKKWWWWKKMPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKPKPPKPKPPK.",
-        ".KPK..KPPK..KPK.",
-        ".KPRRPPPPPPRRPK.",
-        ".KPPPKHHHHKPPPK.",
-        ".KYKPPWWHWPPKYK.",
-        ".KK.KPPPPPPK.KK.",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let masterHappy1: [String] = [
-        "...HY..YY..YH...",
-        "....YYYYYYYY....",
-        "..KKK.KKKK.KKK..",
-        ".KPMKKWWWWKKMPK.",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKPKPPKPKPPK.",
-        ".KPK..KPPK..KPK.",
-        ".KPRRPPPPPPRRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWHHWWPPK..",
-        ".KYK.KPPPPK.KYK.",
-        ".KK..KK..KK..KK.",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Cute Eating (Am-Am!)
-    private static let cuteEating0: [String] = [
-        "......HH........",
-        ".....PPPP.......",
-        "...KKYYYYKK.....",
-        "..KPPWWWWPPK....",
-        ".KPPPPPPPPPPK...",
-        ".KPPEEKPPEEKPK..",
-        ".KPPDDKPPDDKPK..",
-        ".KPRPPPPPPPRPK..",
-        ".KPPPKHHHHKPPK..",
-        ".KPPPKHHHHKPPK..",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let cuteEating1: [String] = [
-        "................",
-        "...KK......KK...",
-        "..KPPK....KPPK..",
-        "..KPMKKKKKKMPK..",
-        ".KPPPPWWWWPPPPK.",
-        ".KPPKPKPPKPKPPK.",
-        ".KPK..KPPK..KPK.",
-        ".KPRRPPPPPPRRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Cute Knocking on Glass ("Puk, puk!")
-    private static let cuteKnock0: [String] = [
-        "..Y..........Y..",
-        "...KK......KK...",
-        "..KPPK....KPPK..",
-        ".KPPPMKKKKMPPPK.",
-        ".KPPWWWWWWWWPPK.",
-        "KPPPEEKPPPEEKPPK",
-        "KPPPDDKPPPDDKPPK",
-        "KPPRPPPPPPPPRPPK",
-        "KPPPPPKHHKPPPPPK",
-        ".KPPWWWWWWWWPPK.",
-        "KWWKPPWWWWPPKWWK",
-        "KWWKPPPPPPPPKWWK",
-        ".KK.KKPPPPKK.KK.",
-        ".....KK..KK.....",
-        "................",
-        "................"
-    ]
-
-    private static let cuteKnock1: [String] = [
-        ".....HH..HH.....",
-        "...KK.HHHH.KK...",
-        "..KPPK.HH.KPPK..",
-        ".KPPPMKKKKMPPPK.",
-        ".KPPWWWWWWWWPPK.",
-        "KPPPEEKPPPEEKPPK",
-        "KPPPDDKPPPDDKPPK",
-        "KPPRRPPPPPPRRPPK",
-        "KPPPPKHHHHKPPPPK",
-        "KWWKPPWWWWPPKWWK",
-        "KWWKPPWWWWPPKWWK",
-        ".KK.KPPPPPPK.KK.",
-        "....KK....KK....",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Cute Sleeping
-    private static let cuteSleep0: [String] = [
-        "...........CC...",
-        "............C...",
-        ".....KKKKKKCC...",
-        "...KKPPPPPPKK...",
-        "..KPPWWWWWWPPK..",
-        ".KPPPPPPPPPPPPK.",
-        ".KPPKKKPPPKKKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPPKKPPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let cuteSleep1: [String] = [
-        "..........CCC...",
-        "...........C....",
-        ".........CCC....",
-        "....KKKKKKKK....",
-        "..KKPPPPPPPPKK..",
-        ".KPPWWWWWWWWPPK.",
-        ".KPPKKKPPPKKKPK.",
-        ".KPRPPPPPPPPRPK.",
-        ".KPPPPKHHKPPPPK.",
-        "..KPPWWWWWWPPK..",
-        "...KKPPPPPPKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    // MARK: - Sleepy Cloud (Hibernation — gentle & non-scary for a 6-year-old)
-    private static let sleepyCloud0: [String] = [
-        "................",
-        ".....KKKKKK.....",
-        "...KKLLLLLLKK...",
-        "..KLLWWWWWWLLK..",
-        ".KLLLLLLLLLLLLK.",
-        ".KLLKKKLLLKKKLLK",
-        ".KLRLLLLLLLLRLK.",
-        ".KLLLLPKKPLLLLK.",
-        "..KLLWWWWWWLLK..",
-        "...KKLLLLLLKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................",
-        "................",
-        "................"
-    ]
-
-    private static let sleepyCloud1: [String] = [
-        ".....KKKKKK.....",
-        "...KKLLLLLLKK...",
-        "..KLLWWWWWWLLK..",
-        ".KLLLLLLLLLLLLK.",
-        ".KLLKKKLLLKKKLLK",
-        ".KLRLLLLLLLLRLK.",
-        ".KLLLLPKKPLLLLK.",
-        "..KLLWWWWWWLLK..",
-        "...KKLLLLLLKK...",
-        ".....KKKKKK.....",
-        "................",
-        "................",
-        "................",
-        "................",
-        "................",
-        "................"
+        ".....KK..HH.HH..KK.......",
+        "....KWWKHHHHHHHKWWK......",
+        "...KWPPWKHHHHHKWPPWK.....",
+        "....KWPRWKHHHKWRPWK......",
+        ".....KWPPKKKKKPPWK.......",
+        ".....KLLLLLLLLLLLLLK.....",
+        "....KLLWWWWWWWWWWWLLK....",
+        "...KLLWWWWWWWWWWWWWLLK...",
+        "...KLWWWHHWWWWWWHHWWLK...",
+        "..KLLWWHHHHWWWWHHHHWLLK..",
+        "..KLLWWWHHWWWWWWHHWWLLK..",
+        "..KLLWWWWWWWWWWWWWWWLLK..",
+        "..KSSWWWWWWWPPWWWWWWWSSK.",
+        "..KSSWWWWWPPPPPPWWWWWSSK.",
+        "..KSSWWWPPPPPPPPPPWWWSSK.",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "...KSSPPPPPPPPPPPPPPSSK..",
+        "....KSSPPPPPPPPPPPPSSK...",
+        ".....KKSSPPPPPPPPSSKK....",
+        ".......KKKKKKKKKKKK......",
+        ".........................",
+        ".........................",
+        ".........................",
+        ".........................",
+        "........................."
     ]
 }

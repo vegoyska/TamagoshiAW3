@@ -129,7 +129,8 @@ final class TamagoshiCoreTests: XCTestCase {
             grokAPIKey: "XAI_KEY_456"
         )
         XCTAssertEqual(config.networkMode, .directWiFi)
-        XCTAssertEqual(config.orientationMode, .landscapeRight)
+        XCTAssertEqual(config.orientationMode, .landscapeLeft)
+        XCTAssertEqual(config.petSpecies, .bunny)
         XCTAssertEqual(config.trimmedAPIKey, "GEM_KEY_123")
 
         // Switch to Grok without losing Gemini key
@@ -147,13 +148,15 @@ final class TamagoshiCoreTests: XCTestCase {
         )
         XCTAssertEqual(grokReq.value(forHTTPHeaderField: "Authorization"), "Bearer XAI_KEY_456")
 
-        // Round-trip Codable persistence preserves both keys and modes
+        // Round-trip Codable persistence preserves both keys, species, and modes
+        config.petSpecies = .kitty
         let encoded = try JSONEncoder().encode(config)
         let decoded = try JSONDecoder().decode(AIConfig.self, from: encoded)
         XCTAssertEqual(decoded.trimmedGeminiKey, "GEM_KEY_123")
         XCTAssertEqual(decoded.trimmedGrokKey, "XAI_KEY_456")
         XCTAssertEqual(decoded.networkMode, .directWiFi)
-        XCTAssertEqual(decoded.orientationMode, .landscapeRight)
+        XCTAssertEqual(decoded.orientationMode, .landscapeLeft)
+        XCTAssertEqual(decoded.petSpecies, .kitty)
         XCTAssertTrue(decoded.crownAutoConfirm)
 
         // Gemini URL normalizer prevents HTTP 404 from mismatched baseURL or "models/" prefix

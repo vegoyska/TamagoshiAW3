@@ -1,7 +1,8 @@
 import SwiftUI
 import CoreGraphics
+import Foundation
 
-/// High-performance 16x16 / 8x8 CoreGraphics bitmap renderer for Apple Watch Series 3.
+/// High-performance 16x16 / 25x25 CoreGraphics bitmap renderer for Apple Watch Series 3.
 /// Renders the entire sprite into a single CGImage node with nearest-neighbor scaling.
 public enum PixelArtRenderer {
     public static func makeCGImage(from grid: [String]) -> CGImage? {
@@ -63,7 +64,889 @@ public struct PixelSpriteView: View {
                 .frame(width: size, height: size)
         } else {
             Rectangle()
-                .fill(Color.green.opacity(0.3))
+                .fill(Color.pink.opacity(0.3))
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+// ==============================================================================
+// MARK: - Smooth HD Anti-Aliased CoreGraphics Kawaii Bunny & Icon Renderer
+// Renders crisp 2x Retina CGImages once per state and caches them in RAM so
+// Apple Watch Series 3 (armv7k) maintains effortless 60 FPS with studio quality!
+// ==============================================================================
+
+public enum KawaiiIconKind: String, Hashable {
+    case heart
+    case apple
+    case star
+    case mic
+    case bubble
+    case gear
+    case poop
+    case miniHeart
+}
+
+public enum KawaiiArtworkRenderer {
+    private static let lock = NSLock()
+    private static var bunnyCache: [String: CGImage] = [:]
+    private static var iconCache: [String: CGImage] = [:]
+    private static let rgbSpace = CGColorSpaceCreateDeviceRGB()
+
+    private static func rgba(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1.0) -> CGColor {
+        let comps: [CGFloat] = [r / 255.0, g / 255.0, b / 255.0, a]
+        return CGColor(colorSpace: rgbSpace, components: comps)!
+    }
+
+    private static let colOutline   = rgba(74, 30, 56, 1.0)
+    private static let colFur       = rgba(255, 242, 247, 1.0)
+    private static let colShade     = rgba(250, 206, 224, 1.0)
+    private static let colEarPink   = rgba(255, 148, 190, 1.0)
+    private static let colEarDeep   = rgba(255, 118, 168, 1.0)
+    private static let colBlush     = rgba(255, 134, 178, 0.76)
+    private static let colEyeDark   = rgba(46, 18, 38, 1.0)
+    private static let colEyeGlow   = rgba(196, 108, 166, 0.78)
+    private static let colWhite     = rgba(255, 255, 255, 1.0)
+    private static let colHeartPink = rgba(255, 138, 184, 1.0)
+    private static let colHeartLite = rgba(255, 210, 230, 1.0)
+    private static let colNosePink  = rgba(255, 120, 168, 1.0)
+    private static let colMouthPink = rgba(255, 116, 162, 1.0)
+    private static let colLeafMint  = rgba(144, 232, 174, 1.0)
+    private static let colGold      = rgba(255, 222, 118, 1.0)
+    private static let colBubbleFil = rgba(255, 148, 190, 0.36)
+    private static let colPlumBg    = rgba(54, 26, 46, 1.0)
+    private static let colPoop      = rgba(176, 126, 96, 1.0)
+    // Pastel Turtle palette (harmonizes with Bunny & plum OLED!)
+    private static let colTurtleSkin  = rgba(182, 244, 206, 1.0)
+    private static let colTurtleShade = rgba(134, 220, 176, 1.0)
+    private static let colShellMain   = rgba(112, 208, 166, 1.0)
+    private static let colShellSpot   = rgba(224, 202, 255, 1.0)
+    private static let colShellRim    = rgba(255, 234, 174, 1.0)
+    private static let colBellyCream  = rgba(255, 244, 208, 1.0)
+    // Cute Kitty (Kicia) palette
+    private static let colKittyFur    = rgba(255, 250, 252, 1.0)
+    private static let colKittyShade  = rgba(246, 218, 232, 1.0)
+    private static let colSweater     = rgba(255, 152, 198, 1.0)
+    private static let colSweaterShd  = rgba(242, 114, 170, 1.0)
+    private static let colWhisker     = rgba(242, 206, 224, 1.0)
+
+    private static func makeCanvas(pxSize: Int) -> CGContext? {
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let ctx = CGContext(
+            data: nil,
+            width: pxSize,
+            height: pxSize,
+            bitsPerComponent: 8,
+            bytesPerRow: pxSize * 4,
+            space: rgbSpace,
+            bitmapInfo: bitmapInfo.rawValue
+        ) else {
+            return nil
+        }
+        ctx.setShouldAntialias(false)
+        ctx.setAllowsAntialiasing(false)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        // Flip Y so (0, 0) is top-left and logical coordinates are 0...100
+        ctx.translateBy(x: 0, y: CGFloat(pxSize))
+        ctx.scaleBy(x: CGFloat(pxSize) / 100.0, y: -CGFloat(pxSize) / 100.0)
+        return ctx
+    }
+
+    private static func drawEllipse(
+        _ ctx: CGContext,
+        cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat,
+        fill: CGColor? = nil, stroke: CGColor? = nil, lineWidth: CGFloat = 0
+    ) {
+        let rect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2.0, height: ry * 2.0)
+        if let f = fill {
+            ctx.setFillColor(f)
+            ctx.fillEllipse(in: rect)
+        }
+        if let s = stroke, lineWidth > 0 {
+            ctx.setStrokeColor(s)
+            ctx.setLineWidth(lineWidth)
+            ctx.strokeEllipse(in: rect)
+        }
+    }
+
+    private static func drawRotatedEllipse(
+        _ ctx: CGContext,
+        cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat, angleDeg: CGFloat,
+        fill: CGColor? = nil, stroke: CGColor? = nil, lineWidth: CGFloat = 0
+    ) {
+        ctx.saveGState()
+        ctx.translateBy(x: cx, y: cy)
+        ctx.rotate(by: angleDeg * CGFloat.pi / 180.0)
+        drawEllipse(ctx, cx: 0, cy: 0, rx: rx, ry: ry, fill: fill, stroke: stroke, lineWidth: lineWidth)
+        ctx.restoreGState()
+    }
+
+    private static func drawHeart(
+        _ ctx: CGContext,
+        cx: CGFloat, cy: CGFloat, radius: CGFloat,
+        fill: CGColor, stroke: CGColor? = nil, lineWidth: CGFloat = 0, shine: Bool = true
+    ) {
+        let path = CGMutablePath()
+        let steps = 48
+        let rD = Double(radius)
+        let cxD = Double(cx)
+        let cyD = Double(cy)
+        for i in 0...steps {
+            let t = 2.0 * Double.pi * Double(i) / Double(steps)
+            let s = sin(t)
+            let hx = 16.0 * s * s * s
+            let hy = -(13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t))
+            let pt = CGPoint(x: CGFloat(cxD + hx * rD / 17.0), y: CGFloat(cyD + hy * rD / 17.0))
+            if i == 0 {
+                path.move(to: pt)
+            } else {
+                path.addLine(to: pt)
+            }
+        }
+        path.closeSubpath()
+        ctx.addPath(path)
+        ctx.setFillColor(fill)
+        ctx.fillPath()
+        if let st = stroke, lineWidth > 0 {
+            ctx.addPath(path)
+            ctx.setStrokeColor(st)
+            ctx.setLineWidth(lineWidth)
+            ctx.strokePath()
+        }
+        if shine {
+            drawEllipse(ctx, cx: cx - radius * 0.34, cy: cy - radius * 0.22,
+                        rx: radius * 0.20, ry: radius * 0.14, fill: colHeartLite)
+        }
+    }
+
+    private static func drawArc(
+        _ ctx: CGContext,
+        cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat,
+        startDeg: CGFloat, endDeg: CGFloat,
+        stroke: CGColor, lineWidth: CGFloat
+    ) {
+        ctx.saveGState()
+        ctx.translateBy(x: cx, y: cy)
+        ctx.scaleBy(x: 1.0, y: ry / max(0.01, rx))
+        ctx.addArc(
+            center: .zero,
+            radius: rx,
+            startAngle: startDeg * CGFloat.pi / 180.0,
+            endAngle: endDeg * CGFloat.pi / 180.0,
+            clockwise: false
+        )
+        ctx.setStrokeColor(stroke)
+        ctx.setLineWidth(lineWidth)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private static func drawWMouth(_ ctx: CGContext, cx: CGFloat, cy: CGFloat, openHappy: Bool) {
+        if openHappy {
+            drawEllipse(ctx, cx: cx, cy: cy + 2.8, rx: 4.4, ry: 3.8, fill: colMouthPink, stroke: colOutline, lineWidth: 2.0)
+            drawEllipse(ctx, cx: cx, cy: cy + 4.3, rx: 2.5, ry: 1.5, fill: colHeartLite)
+        }
+        // Left & right cute 'w' smile arcs (sweeping downward through +90 deg)
+        drawArc(ctx, cx: cx - 2.9, cy: cy + 0.6, rx: 3.0, ry: 2.4, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.1)
+        drawArc(ctx, cx: cx + 2.9, cy: cy + 0.6, rx: 3.0, ry: 2.4, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.1)
+    }
+
+    public static func bunnyImage(
+        species: PetSpecies = .bunny,
+        stage: PetStage,
+        mood: PetMood,
+        animation: PetVisualAnimation,
+        frame: Int
+    ) -> CGImage? {
+        let f = frame % 2
+        let key = "\(species.rawValue)_\(stage.rawValue)_\(mood.rawValue)_\(animation.rawValue)_\(f)"
+
+        lock.lock()
+        if let cached = bunnyCache[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        // Crisp 48x48 delicate Tamagotchi Uni pixel-art canvas (only 9 KB RAM per cached frame!)
+        guard let ctx = makeCanvas(pxSize: 48) else { return nil }
+
+        let isSleep = (animation == .sleeping || mood == .sleepy || mood == .hibernating)
+        let isHappy = (animation == .petting || animation == .sendingHearts || animation == .bathing)
+        let isHug = (animation == .hugging)
+        let isKnock = (animation == .knocking)
+        let isEat = (animation == .eating)
+        let isBlink = (animation == .blinking)
+
+        if stage == .egg && !isSleep {
+            drawEgg(ctx, happy: isHappy || isHug, frame: f)
+        } else if species == .kitty {
+            if isSleep {
+                drawSleepingKitty(ctx, frame: f)
+            } else {
+                drawKitty(
+                    ctx,
+                    stage: stage,
+                    isHappy: isHappy,
+                    isHug: isHug,
+                    isKnock: isKnock,
+                    isEat: isEat,
+                    isBlink: isBlink,
+                    frame: f
+                )
+            }
+        } else if species == .turtle {
+            if isSleep {
+                drawSleepingTurtle(ctx, frame: f)
+            } else {
+                drawTurtle(
+                    ctx,
+                    stage: stage,
+                    isHappy: isHappy,
+                    isHug: isHug,
+                    isKnock: isKnock,
+                    isEat: isEat,
+                    isBlink: isBlink,
+                    frame: f
+                )
+            }
+        } else if isSleep {
+            drawSleepingBunny(ctx, frame: f)
+        } else {
+            // Subtle frame-1 living ear/body motion
+            let frameEarDelta: CGFloat = (f == 1) ? 3.5 : 0.0
+            let frameBodyShiftY: CGFloat = (f == 1) ? 1.2 : 0.0
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: frameBodyShiftY)
+
+            // 1. Fluffy round pom-pom tail (lower-right behind torso)
+            drawEllipse(ctx, cx: 71.5, cy: 79.5, rx: 7.2, ry: 6.8, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            drawEllipse(ctx, cx: 72.0, cy: 81.2, rx: 4.8, ry: 3.8, fill: colShade)
+
+            // 2. Tall cute upright bunny ears
+            let earTilt: CGFloat = (isHappy || isHug ? 14.0 : 8.0) + frameEarDelta
+            drawRotatedEllipse(ctx, cx: 35.0, cy: 22.0, rx: 8.8, ry: 18.0, angleDeg: -earTilt, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            drawRotatedEllipse(ctx, cx: 35.2, cy: 23.0, rx: 4.6, ry: 11.8, angleDeg: -earTilt, fill: colEarPink)
+            drawRotatedEllipse(ctx, cx: 35.4, cy: 24.5, rx: 2.6, ry: 7.2, angleDeg: -earTilt, fill: colEarDeep)
+
+            drawRotatedEllipse(ctx, cx: 65.0, cy: 22.0, rx: 8.8, ry: 18.0, angleDeg: earTilt, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            drawRotatedEllipse(ctx, cx: 64.8, cy: 23.0, rx: 4.6, ry: 11.8, angleDeg: earTilt, fill: colEarPink)
+            drawRotatedEllipse(ctx, cx: 64.6, cy: 24.5, rx: 2.6, ry: 7.2, angleDeg: earTilt, fill: colEarDeep)
+
+            // 3. Little stubby feet
+            drawEllipse(ctx, cx: 40.0, cy: 87.5, rx: 6.8, ry: 5.2, fill: colShade, stroke: colOutline, lineWidth: 2.8)
+            drawEllipse(ctx, cx: 60.0, cy: 87.5, rx: 6.8, ry: 5.2, fill: colShade, stroke: colOutline, lineWidth: 2.8)
+
+            // 4. Chubby chibi torso with soft pink tummy shading
+            drawEllipse(ctx, cx: 50.0, cy: 75.5, rx: 20.0, ry: 14.5, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            drawEllipse(ctx, cx: 50.0, cy: 82.0, rx: 15.5, ry: 6.0, fill: colShade)
+
+            // 5. Cute little arms
+            if isHug {
+                drawRotatedEllipse(ctx, cx: 21.0, cy: 70.0, rx: 10.5, ry: 5.8, angleDeg: -14, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+                drawRotatedEllipse(ctx, cx: 79.0, cy: 70.0, rx: 10.5, ry: 5.8, angleDeg: 14, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            } else if isHappy {
+                let wave: CGFloat = (f == 0) ? 28.0 : 14.0
+                drawRotatedEllipse(ctx, cx: 26.5, cy: 69.0, rx: 8.2, ry: 5.2, angleDeg: wave, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+                drawRotatedEllipse(ctx, cx: 73.5, cy: 69.0, rx: 8.2, ry: 5.2, angleDeg: -wave, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            } else if isKnock {
+                let lift: CGFloat = (f == 0) ? -2.0 : 2.0
+                drawEllipse(ctx, cx: 26.0, cy: 72.0 + lift, rx: 7.5, ry: 6.8, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+                drawEllipse(ctx, cx: 26.0, cy: 73.0 + lift, rx: 3.6, ry: 2.8, fill: colEarPink)
+                drawEllipse(ctx, cx: 74.0, cy: 72.0 - lift, rx: 7.5, ry: 6.8, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+                drawEllipse(ctx, cx: 74.0, cy: 73.0 - lift, rx: 3.6, ry: 2.8, fill: colEarPink)
+            } else {
+                drawRotatedEllipse(ctx, cx: 30.5, cy: 75.0, rx: 6.8, ry: 4.8, angleDeg: -32, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+                drawRotatedEllipse(ctx, cx: 69.5, cy: 75.0, rx: 6.8, ry: 4.8, angleDeg: 32, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            }
+
+            // 6. Plump wide chibi head + soft pastel chin glow
+            drawEllipse(ctx, cx: 50.0, cy: 50.0, rx: 27.5, ry: 22.0, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+            drawEllipse(ctx, cx: 50.0, cy: 64.5, rx: 19.5, ry: 5.2, fill: colShade)
+
+            // 7. Eyes!
+            if isHappy || isHug || isEat {
+                // Joyful curved '^ ^' arches
+                drawArc(ctx, cx: 36.0, cy: 51.0, rx: 5.8, ry: 5.0, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+                drawArc(ctx, cx: 64.0, cy: 51.0, rx: 5.8, ry: 5.0, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+            } else if isBlink {
+                // Gentle blinking curves
+                drawArc(ctx, cx: 36.5, cy: 50.0, rx: 5.6, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+                drawArc(ctx, cx: 63.5, cy: 50.0, rx: 5.6, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+            } else {
+                // Huge glossy kawaii anime eyes with lower iris sheen + 2 white catchlights
+                for ex in [CGFloat(36.5), CGFloat(63.5)] {
+                    drawEllipse(ctx, cx: ex, cy: 50.0, rx: 6.0, ry: 7.0, fill: colEyeDark)
+                    drawEllipse(ctx, cx: ex, cy: 53.6, rx: 3.8, ry: 2.1, fill: colEyeGlow)
+                    drawEllipse(ctx, cx: ex - 2.1, cy: 47.0, rx: 2.2, ry: 2.4, fill: colWhite)
+                    drawEllipse(ctx, cx: ex + 2.2, cy: 52.8, rx: 1.0, ry: 1.0, fill: colWhite)
+                }
+            }
+
+            // 8. Velvety rosy oval cheeks
+            let blushRX: CGFloat = (isHappy || isHug) ? 5.8 : 5.0
+            drawEllipse(ctx, cx: 27.2, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
+            drawEllipse(ctx, cx: 72.8, cy: 57.8, rx: blushRX, ry: 3.1, fill: colBlush)
+
+            // 9. Cute pink button nose + curved 'w' smile
+            drawEllipse(ctx, cx: 50.0, cy: 54.8, rx: 1.9, ry: 1.3, fill: colNosePink)
+            drawWMouth(ctx, cx: 50.0, cy: 57.0, openHappy: (isHug || isEat || isKnock))
+
+            // 10. Active animation prop (heart on hug, apple on eat)
+            if isHug {
+                drawHeart(ctx, cx: 50.0, cy: 15.5 - (f == 1 ? 2.0 : 0.0), radius: 8.5, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+            } else if isEat {
+                drawEllipse(ctx, cx: 50.0, cy: 79.0, rx: 7.5, ry: 6.8, fill: colHeartPink, stroke: colOutline, lineWidth: 2.2)
+                drawEllipse(ctx, cx: 47.2, cy: 76.5, rx: 2.0, ry: 1.4, fill: colHeartLite)
+                drawRotatedEllipse(ctx, cx: 52.0, cy: 71.2, rx: 3.5, ry: 1.8, angleDeg: -28, fill: colLeafMint, stroke: colOutline, lineWidth: 1.4)
+            }
+
+            // 11. Evolution accessories (Teen: pink bow; Master: golden princess crown)
+            if stage == .teen {
+                drawRotatedEllipse(ctx, cx: 45.0, cy: 29.0, rx: 5.0, ry: 3.4, angleDeg: -18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+                drawRotatedEllipse(ctx, cx: 55.0, cy: 29.0, rx: 5.0, ry: 3.4, angleDeg: 18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+                drawEllipse(ctx, cx: 50.0, cy: 29.5, rx: 2.8, ry: 2.8, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+            } else if stage == .master {
+                let crown = CGMutablePath()
+                crown.move(to: CGPoint(x: 41, y: 31))
+                crown.addLine(to: CGPoint(x: 43, y: 20))
+                crown.addLine(to: CGPoint(x: 47, y: 26))
+                crown.addLine(to: CGPoint(x: 50, y: 18))
+                crown.addLine(to: CGPoint(x: 53, y: 26))
+                crown.addLine(to: CGPoint(x: 57, y: 20))
+                crown.addLine(to: CGPoint(x: 59, y: 31))
+                crown.closeSubpath()
+                ctx.addPath(crown)
+                ctx.setFillColor(colGold)
+                ctx.fillPath()
+                ctx.addPath(crown)
+                ctx.setStrokeColor(colOutline)
+                ctx.setLineWidth(1.8)
+                ctx.strokePath()
+                drawEllipse(ctx, cx: 50.0, cy: 27.5, rx: 2.0, ry: 2.0, fill: colNosePink)
+            }
+
+            ctx.restoreGState()
+        }
+
+        guard let img = ctx.makeImage() else { return nil }
+        lock.lock()
+        bunnyCache[key] = img
+        lock.unlock()
+        return img
+    }
+
+    private static func drawSleepingBunny(_ ctx: CGContext, frame: Int) {
+        let breath: CGFloat = (frame == 1) ? 1.5 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: breath)
+        // Floppy relaxed ears
+        drawRotatedEllipse(ctx, cx: 24.0, cy: 48.0, rx: 12.0, ry: 7.2, angleDeg: -22, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawRotatedEllipse(ctx, cx: 23.5, cy: 48.5, rx: 7.2, ry: 3.8, angleDeg: -22, fill: colEarPink)
+        drawRotatedEllipse(ctx, cx: 76.0, cy: 48.0, rx: 12.0, ry: 7.2, angleDeg: 22, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawRotatedEllipse(ctx, cx: 76.5, cy: 48.5, rx: 7.2, ry: 3.8, angleDeg: 22, fill: colEarPink)
+        // Curled cozy body pillow
+        drawEllipse(ctx, cx: 50.0, cy: 68.0, rx: 29.0, ry: 18.0, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawEllipse(ctx, cx: 50.0, cy: 76.0, rx: 23.0, ry: 7.5, fill: colShade)
+        // Tucked round head
+        drawEllipse(ctx, cx: 50.0, cy: 56.0, rx: 25.5, ry: 20.5, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawEllipse(ctx, cx: 50.0, cy: 68.5, rx: 19.0, ry: 5.5, fill: colShade)
+        // Peaceful closed 'u u' eyes
+        drawArc(ctx, cx: 37.5, cy: 56.5, rx: 5.2, ry: 3.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.4)
+        drawArc(ctx, cx: 62.5, cy: 56.5, rx: 5.2, ry: 3.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.4)
+        // Soft blush, nose & gentle smile
+        drawEllipse(ctx, cx: 29.5, cy: 62.0, rx: 4.8, ry: 2.7, fill: colBlush)
+        drawEllipse(ctx, cx: 70.5, cy: 62.0, rx: 4.8, ry: 2.7, fill: colBlush)
+        drawEllipse(ctx, cx: 50.0, cy: 59.5, rx: 1.8, ry: 1.2, fill: colNosePink)
+        drawWMouth(ctx, cx: 50.0, cy: 61.5, openHappy: false)
+        ctx.restoreGState()
+    }
+
+    private static func drawTurtle(
+        _ ctx: CGContext,
+        stage: PetStage,
+        isHappy: Bool,
+        isHug: Bool,
+        isKnock: Bool,
+        isEat: Bool,
+        isBlink: Bool,
+        frame: Int
+    ) {
+        let shiftY: CGFloat = (frame == 1) ? 1.2 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: shiftY)
+
+        // 1. Cute tiny mint tail peeking lower-right
+        drawRotatedEllipse(ctx, cx: 73.0, cy: 81.0, rx: 6.0, ry: 3.5, angleDeg: -18, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+
+        // 2. Pastel rounded shell peeking behind shoulders & sides
+        drawEllipse(ctx, cx: 50.0, cy: 64.0, rx: 27.5, ry: 21.0, fill: colShellMain, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 32.0, cy: 57.0, rx: 6.5, ry: 6.5, fill: colShellSpot, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 68.0, cy: 57.0, rx: 6.5, ry: 6.5, fill: colShellSpot, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 50.0, cy: 72.0, rx: 25.5, ry: 15.0, fill: colShellRim, stroke: colOutline, lineWidth: 2.6)
+
+        // 3. Stubby mint feet
+        drawEllipse(ctx, cx: 38.0, cy: 86.5, rx: 7.2, ry: 5.2, fill: colTurtleShade, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 62.0, cy: 86.5, rx: 7.2, ry: 5.2, fill: colTurtleShade, stroke: colOutline, lineWidth: 2.6)
+
+        // 4. Warm creamy-yellow chubby tummy (plastron)
+        drawEllipse(ctx, cx: 50.0, cy: 74.0, rx: 18.5, ry: 13.5, fill: colBellyCream, stroke: colOutline, lineWidth: 2.6)
+        ctx.setStrokeColor(colShellRim)
+        ctx.setLineWidth(2.0)
+        ctx.move(to: CGPoint(x: 36, y: 74))
+        ctx.addLine(to: CGPoint(x: 64, y: 74))
+        ctx.move(to: CGPoint(x: 50, y: 64))
+        ctx.addLine(to: CGPoint(x: 50, y: 85))
+        ctx.strokePath()
+
+        // 5. Cute mint flippers
+        if isHug {
+            drawRotatedEllipse(ctx, cx: 20.0, cy: 69.0, rx: 10.5, ry: 5.8, angleDeg: -14, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 80.0, cy: 69.0, rx: 10.5, ry: 5.8, angleDeg: 14, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+        } else if isHappy {
+            let wave: CGFloat = (frame == 0) ? 30.0 : 14.0
+            drawRotatedEllipse(ctx, cx: 25.0, cy: 67.0, rx: 8.8, ry: 5.4, angleDeg: wave, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 75.0, cy: 67.0, rx: 8.8, ry: 5.4, angleDeg: -wave, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+        } else if isKnock {
+            let lift: CGFloat = (frame == 0) ? -2.0 : 2.0
+            drawEllipse(ctx, cx: 25.0, cy: 70.0 + lift, rx: 7.6, ry: 6.6, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+            drawEllipse(ctx, cx: 25.0, cy: 71.0 + lift, rx: 3.4, ry: 2.6, fill: colEarPink)
+            drawEllipse(ctx, cx: 75.0, cy: 70.0 - lift, rx: 7.6, ry: 6.6, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+            drawEllipse(ctx, cx: 75.0, cy: 71.0 - lift, rx: 3.4, ry: 2.6, fill: colEarPink)
+        } else {
+            let wiggle: CGFloat = (frame == 1) ? 6.0 : 0.0
+            drawRotatedEllipse(ctx, cx: 27.5, cy: 73.0, rx: 7.8, ry: 5.0, angleDeg: -28 - wiggle, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 72.5, cy: 73.0, rx: 7.8, ry: 5.0, angleDeg: 28 + wiggle, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+        }
+
+        // 6. Round chibi mint turtle head + forehead shine
+        drawEllipse(ctx, cx: 50.0, cy: 44.0, rx: 25.5, ry: 20.5, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 57.5, rx: 18.0, ry: 4.8, fill: colTurtleShade)
+        drawEllipse(ctx, cx: 42.0, cy: 31.5, rx: 4.5, ry: 2.4, fill: colWhite)
+
+        // 7. Glossy kawaii anime eyes
+        if isHappy || isHug || isEat {
+            drawArc(ctx, cx: 37.0, cy: 45.0, rx: 5.4, ry: 4.5, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+            drawArc(ctx, cx: 63.0, cy: 45.0, rx: 5.4, ry: 4.5, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+        } else if isBlink {
+            drawArc(ctx, cx: 37.5, cy: 44.5, rx: 5.2, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+            drawArc(ctx, cx: 62.5, cy: 44.5, rx: 5.2, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+        } else {
+            for ex in [CGFloat(37.5), CGFloat(62.5)] {
+                drawEllipse(ctx, cx: ex, cy: 44.5, rx: 5.6, ry: 6.5, fill: colEyeDark)
+                drawEllipse(ctx, cx: ex, cy: 48.0, rx: 3.4, ry: 2.0, fill: colEyeGlow)
+                drawEllipse(ctx, cx: ex - 2.0, cy: 41.6, rx: 2.0, ry: 2.1, fill: colWhite)
+                drawEllipse(ctx, cx: ex + 2.0, cy: 47.2, rx: 1.0, ry: 1.0, fill: colWhite)
+            }
+        }
+
+        // 8. Rosy cheeks & cute 'w' turtle smile
+        let blushRX: CGFloat = (isHappy || isHug) ? 5.4 : 4.6
+        drawEllipse(ctx, cx: 28.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
+        drawEllipse(ctx, cx: 71.5, cy: 51.5, rx: blushRX, ry: 2.9, fill: colBlush)
+        drawWMouth(ctx, cx: 50.0, cy: 50.8, openHappy: (isHug || isEat || isKnock))
+
+        // 9. Active prop (heart on hug, apple on eat)
+        if isHug {
+            drawHeart(ctx, cx: 50.0, cy: 15.0 - (frame == 1 ? 2.0 : 0.0), radius: 8.2, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+        } else if isEat {
+            drawEllipse(ctx, cx: 50.0, cy: 77.0, rx: 7.2, ry: 6.5, fill: colHeartPink, stroke: colOutline, lineWidth: 2.2)
+            drawEllipse(ctx, cx: 47.2, cy: 74.5, rx: 2.0, ry: 1.5, fill: colHeartLite)
+            drawRotatedEllipse(ctx, cx: 52.0, cy: 69.2, rx: 3.5, ry: 1.8, angleDeg: -28, fill: colLeafMint, stroke: colOutline, lineWidth: 1.4)
+        }
+
+        // 10. Evolution accessories on top of turtle head!
+        if stage == .teen {
+            drawRotatedEllipse(ctx, cx: 45.0, cy: 23.0, rx: 5.0, ry: 3.4, angleDeg: -18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+            drawRotatedEllipse(ctx, cx: 55.0, cy: 23.0, rx: 5.0, ry: 3.4, angleDeg: 18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+            drawEllipse(ctx, cx: 50.0, cy: 23.5, rx: 2.8, ry: 2.8, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+        } else if stage == .master {
+            let crown = CGMutablePath()
+            crown.move(to: CGPoint(x: 41, y: 25))
+            crown.addLine(to: CGPoint(x: 43, y: 14))
+            crown.addLine(to: CGPoint(x: 47, y: 20))
+            crown.addLine(to: CGPoint(x: 50, y: 12))
+            crown.addLine(to: CGPoint(x: 53, y: 20))
+            crown.addLine(to: CGPoint(x: 57, y: 14))
+            crown.addLine(to: CGPoint(x: 59, y: 25))
+            crown.closeSubpath()
+            ctx.addPath(crown)
+            ctx.setFillColor(colGold)
+            ctx.fillPath()
+            ctx.addPath(crown)
+            ctx.setStrokeColor(colOutline)
+            ctx.setLineWidth(1.8)
+            ctx.strokePath()
+            drawEllipse(ctx, cx: 50.0, cy: 21.5, rx: 2.0, ry: 2.0, fill: colNosePink)
+        }
+
+        ctx.restoreGState()
+    }
+
+    private static func drawSleepingTurtle(_ ctx: CGContext, frame: Int) {
+        let breath: CGFloat = (frame == 1) ? 1.4 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: breath)
+        // Cozy pastel dome shell
+        drawEllipse(ctx, cx: 50.0, cy: 58.0, rx: 30.0, ry: 22.0, fill: colShellMain, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 48.0, rx: 9.0, ry: 6.5, fill: colShellSpot, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 34.0, cy: 57.0, rx: 7.5, ry: 6.0, fill: colShellSpot, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 66.0, cy: 57.0, rx: 7.5, ry: 6.0, fill: colShellSpot, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 50.0, cy: 72.0, rx: 31.0, ry: 7.5, fill: colShellRim, stroke: colOutline, lineWidth: 2.6)
+        // Cozy mint head peeking out of shell!
+        drawEllipse(ctx, cx: 50.0, cy: 66.0, rx: 17.0, ry: 13.0, fill: colTurtleSkin, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 73.0, rx: 12.0, ry: 3.8, fill: colTurtleShade)
+        drawArc(ctx, cx: 41.5, cy: 65.0, rx: 4.0, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.3)
+        drawArc(ctx, cx: 58.5, cy: 65.0, rx: 4.0, ry: 2.8, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.3)
+        drawEllipse(ctx, cx: 36.5, cy: 69.5, rx: 3.8, ry: 2.2, fill: colBlush)
+        drawEllipse(ctx, cx: 63.5, cy: 69.5, rx: 3.8, ry: 2.2, fill: colBlush)
+        drawWMouth(ctx, cx: 50.0, cy: 69.0, openHappy: false)
+        ctx.restoreGState()
+    }
+
+    private static func drawPoly(
+        _ ctx: CGContext,
+        points: [(CGFloat, CGFloat)],
+        fill: CGColor,
+        stroke: CGColor? = nil,
+        lineWidth: CGFloat = 0
+    ) {
+        guard let first = points.first else { return }
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: first.0, y: first.1))
+        for pt in points.dropFirst() {
+            path.addLine(to: CGPoint(x: pt.0, y: pt.1))
+        }
+        path.closeSubpath()
+        ctx.addPath(path)
+        ctx.setFillColor(fill)
+        ctx.fillPath()
+        if let st = stroke, lineWidth > 0 {
+            ctx.addPath(path)
+            ctx.setStrokeColor(st)
+            ctx.setLineWidth(lineWidth)
+            ctx.strokePath()
+        }
+    }
+
+    private static func drawKittyWhiskers(_ ctx: CGContext, cy: CGFloat) {
+        ctx.setStrokeColor(colWhisker)
+        ctx.setLineWidth(2.0)
+        // Left & right cute light whiskers (crisp against dark plum!)
+        ctx.move(to: CGPoint(x: 15, y: cy - 3.0))
+        ctx.addLine(to: CGPoint(x: 24, y: cy - 1.5))
+        ctx.move(to: CGPoint(x: 15, y: cy + 3.0))
+        ctx.addLine(to: CGPoint(x: 24, y: cy + 1.5))
+        ctx.move(to: CGPoint(x: 85, y: cy - 3.0))
+        ctx.addLine(to: CGPoint(x: 76, y: cy - 1.5))
+        ctx.move(to: CGPoint(x: 85, y: cy + 3.0))
+        ctx.addLine(to: CGPoint(x: 76, y: cy + 1.5))
+        ctx.strokePath()
+    }
+
+    private static func drawKitty(
+        _ ctx: CGContext,
+        stage: PetStage,
+        isHappy: Bool,
+        isHug: Bool,
+        isKnock: Bool,
+        isEat: Bool,
+        isBlink: Bool,
+        frame: Int
+    ) {
+        let shiftY: CGFloat = (frame == 1) ? 1.2 : 0.0
+        let tailSwish: CGFloat = (frame == 1) ? -8.0 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: shiftY)
+
+        // 1. Continuous curved white kitty tail swishing on right
+        drawRotatedEllipse(ctx, cx: 71.0, cy: 76.0, rx: 12.0, ry: 5.2, angleDeg: -34 + tailSwish, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+
+        // 2. Cute triangular cat ears with pastel pink inner triangles
+        drawPoly(ctx, points: [(23, 44), (25, 17), (43, 30)], fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawPoly(ctx, points: [(27, 38), (28, 24), (38, 31)], fill: colEarPink)
+        drawPoly(ctx, points: [(77, 44), (75, 17), (57, 30)], fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawPoly(ctx, points: [(73, 38), (72, 24), (62, 31)], fill: colEarPink)
+
+        // 3. Little white kitty feet
+        drawEllipse(ctx, cx: 40.0, cy: 87.0, rx: 6.4, ry: 4.8, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 60.0, cy: 87.0, rx: 6.4, ry: 4.8, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+
+        // 4. Pastel pink sweater/dress torso + white collar + tiny gold heart
+        drawEllipse(ctx, cx: 50.0, cy: 74.5, rx: 19.5, ry: 14.5, fill: colSweater, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 81.5, rx: 15.5, ry: 5.8, fill: colSweaterShd)
+        drawEllipse(ctx, cx: 43.5, cy: 65.5, rx: 5.5, ry: 3.0, fill: colKittyFur, stroke: colOutline, lineWidth: 1.8)
+        drawEllipse(ctx, cx: 56.5, cy: 65.5, rx: 5.5, ry: 3.0, fill: colKittyFur, stroke: colOutline, lineWidth: 1.8)
+        drawHeart(ctx, cx: 50.0, cy: 75.0, radius: 4.8, fill: colGold, shine: false)
+
+        // 5. Little white kitty paws
+        if isHug {
+            drawRotatedEllipse(ctx, cx: 22.0, cy: 69.0, rx: 9.5, ry: 5.2, angleDeg: -14, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 78.0, cy: 69.0, rx: 9.5, ry: 5.2, angleDeg: 14, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        } else if isHappy {
+            let wave: CGFloat = (frame == 0) ? 28.0 : 14.0
+            drawRotatedEllipse(ctx, cx: 27.0, cy: 68.0, rx: 7.8, ry: 4.8, angleDeg: wave, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 73.0, cy: 68.0, rx: 7.8, ry: 4.8, angleDeg: -wave, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        } else if isKnock {
+            let lift: CGFloat = (frame == 0) ? -2.0 : 2.0
+            drawEllipse(ctx, cx: 26.5, cy: 71.0 + lift, rx: 7.2, ry: 6.4, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+            drawEllipse(ctx, cx: 26.5, cy: 72.0 + lift, rx: 3.4, ry: 2.6, fill: colEarPink)
+            drawEllipse(ctx, cx: 73.5, cy: 71.0 - lift, rx: 7.2, ry: 6.4, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+            drawEllipse(ctx, cx: 73.5, cy: 72.0 - lift, rx: 3.4, ry: 2.6, fill: colEarPink)
+        } else {
+            drawRotatedEllipse(ctx, cx: 30.0, cy: 74.0, rx: 6.5, ry: 4.5, angleDeg: -32, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+            drawRotatedEllipse(ctx, cx: 70.0, cy: 74.0, rx: 6.5, ry: 4.5, angleDeg: 32, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        }
+
+        // 6. Plump snowy-white kitty head + blush chin shade + whiskers
+        drawKittyWhiskers(ctx, cy: 50.0)
+        drawEllipse(ctx, cx: 50.0, cy: 46.0, rx: 27.0, ry: 21.0, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 60.0, rx: 19.0, ry: 4.8, fill: colKittyShade)
+
+        // 7. Glossy kawaii anime eyes
+        if isHappy || isHug || isEat {
+            drawArc(ctx, cx: 36.5, cy: 46.5, rx: 5.6, ry: 4.6, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+            drawArc(ctx, cx: 63.5, cy: 46.5, rx: 5.6, ry: 4.6, startDeg: 195, endDeg: 345, stroke: colOutline, lineWidth: 2.6)
+        } else if isBlink {
+            drawArc(ctx, cx: 36.8, cy: 46.0, rx: 5.4, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+            drawArc(ctx, cx: 63.2, cy: 46.0, rx: 5.4, ry: 2.6, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.5)
+        } else {
+            for ex in [CGFloat(36.8), CGFloat(63.2)] {
+                drawEllipse(ctx, cx: ex, cy: 46.0, rx: 5.8, ry: 6.6, fill: colEyeDark)
+                drawEllipse(ctx, cx: ex, cy: 49.5, rx: 3.5, ry: 2.0, fill: colEyeGlow)
+                drawEllipse(ctx, cx: ex - 2.0, cy: 43.0, rx: 2.1, ry: 2.2, fill: colWhite)
+                drawEllipse(ctx, cx: ex + 2.0, cy: 48.8, rx: 1.1, ry: 1.1, fill: colWhite)
+            }
+        }
+
+        // 8. Rosy cheeks + coral nose + cute 'w' kitty smile
+        let blushRX: CGFloat = (isHappy || isHug) ? 5.6 : 4.8
+        drawEllipse(ctx, cx: 27.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
+        drawEllipse(ctx, cx: 72.5, cy: 54.0, rx: blushRX, ry: 2.9, fill: colBlush)
+        drawEllipse(ctx, cx: 50.0, cy: 51.0, rx: 1.9, ry: 1.3, fill: colNosePink)
+        drawWMouth(ctx, cx: 50.0, cy: 53.2, openHappy: (isHug || isEat || isKnock))
+
+        // 9. Active prop (heart on hug, apple on eat)
+        if isHug {
+            drawHeart(ctx, cx: 50.0, cy: 14.0 - (frame == 1 ? 2.0 : 0.0), radius: 8.2, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+        } else if isEat {
+            drawEllipse(ctx, cx: 50.0, cy: 77.0, rx: 7.2, ry: 6.5, fill: colHeartPink, stroke: colOutline, lineWidth: 2.2)
+            drawEllipse(ctx, cx: 47.2, cy: 74.5, rx: 2.0, ry: 1.5, fill: colHeartLite)
+            drawRotatedEllipse(ctx, cx: 52.0, cy: 69.2, rx: 3.5, ry: 1.8, angleDeg: -28, fill: colLeafMint, stroke: colOutline, lineWidth: 1.4)
+        }
+
+        // 10. Evolution accessories (Teen: pink bow; Master: tiny gold crown)
+        if stage == .teen {
+            drawRotatedEllipse(ctx, cx: 45.0, cy: 25.0, rx: 5.0, ry: 3.4, angleDeg: -18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+            drawRotatedEllipse(ctx, cx: 55.0, cy: 25.0, rx: 5.0, ry: 3.4, angleDeg: 18, fill: colNosePink, stroke: colOutline, lineWidth: 1.8)
+            drawEllipse(ctx, cx: 50.0, cy: 25.5, rx: 2.8, ry: 2.8, fill: colHeartPink, stroke: colOutline, lineWidth: 1.8)
+        } else if stage == .master {
+            drawPoly(
+                ctx,
+                points: [(41, 27), (43, 16), (47, 22), (50, 14), (53, 22), (57, 16), (59, 27)],
+                fill: colGold,
+                stroke: colOutline,
+                lineWidth: 1.8
+            )
+            drawEllipse(ctx, cx: 50.0, cy: 23.5, rx: 2.0, ry: 2.0, fill: colNosePink)
+        }
+
+        ctx.restoreGState()
+    }
+
+    private static func drawSleepingKitty(_ ctx: CGContext, frame: Int) {
+        let breath: CGFloat = (frame == 1) ? 1.4 : 0.0
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: breath)
+        // Ears
+        drawPoly(ctx, points: [(25, 48), (28, 28), (43, 39)], fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawPoly(ctx, points: [(29, 43), (30, 33), (38, 39)], fill: colEarPink)
+        drawPoly(ctx, points: [(75, 48), (72, 28), (57, 39)], fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawPoly(ctx, points: [(71, 43), (70, 33), (62, 39)], fill: colEarPink)
+        // Cozy pink sweater body loaf + wrapped white tail
+        drawEllipse(ctx, cx: 50.0, cy: 68.0, rx: 28.0, ry: 16.0, fill: colSweater, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 74.0, rx: 22.0, ry: 6.5, fill: colSweaterShd)
+        drawRotatedEllipse(ctx, cx: 69.0, cy: 75.0, rx: 11.0, ry: 5.2, angleDeg: -16, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        // Round kitty head resting on paws + light whiskers
+        drawKittyWhiskers(ctx, cy: 58.0)
+        drawEllipse(ctx, cx: 50.0, cy: 54.0, rx: 24.5, ry: 19.5, fill: colKittyFur, stroke: colOutline, lineWidth: 2.6)
+        drawEllipse(ctx, cx: 50.0, cy: 66.0, rx: 18.0, ry: 5.0, fill: colKittyShade)
+        drawArc(ctx, cx: 38.0, cy: 54.0, rx: 5.0, ry: 3.2, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.4)
+        drawArc(ctx, cx: 62.0, cy: 54.0, rx: 5.0, ry: 3.2, startDeg: 15, endDeg: 165, stroke: colOutline, lineWidth: 2.4)
+        drawEllipse(ctx, cx: 30.0, cy: 60.0, rx: 4.6, ry: 2.5, fill: colBlush)
+        drawEllipse(ctx, cx: 70.0, cy: 60.0, rx: 4.6, ry: 2.5, fill: colBlush)
+        drawEllipse(ctx, cx: 50.0, cy: 57.5, rx: 1.8, ry: 1.2, fill: colNosePink)
+        drawWMouth(ctx, cx: 50.0, cy: 59.6, openHappy: false)
+        ctx.restoreGState()
+    }
+
+    private static func drawEgg(_ ctx: CGContext, happy: Bool, frame: Int) {
+        let wiggle: CGFloat = (frame == 1) ? 4.0 : -4.0
+        ctx.saveGState()
+        ctx.translateBy(x: 50, y: 60)
+        ctx.rotate(by: wiggle * CGFloat.pi / 180.0)
+        ctx.translateBy(x: -50, y: -60)
+        // Bunny ears peeking over pastel egg
+        drawRotatedEllipse(ctx, cx: 36.0, cy: 22.0, rx: 7.8, ry: 15.0, angleDeg: -10, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawRotatedEllipse(ctx, cx: 36.2, cy: 23.0, rx: 4.0, ry: 9.5, angleDeg: -10, fill: colEarPink)
+        drawRotatedEllipse(ctx, cx: 64.0, cy: 22.0, rx: 7.8, ry: 15.0, angleDeg: 10, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawRotatedEllipse(ctx, cx: 63.8, cy: 23.0, rx: 4.0, ry: 9.5, angleDeg: 10, fill: colEarPink)
+        // Pastel egg shell
+        drawEllipse(ctx, cx: 50.0, cy: 60.0, rx: 24.0, ry: 28.0, fill: colFur, stroke: colOutline, lineWidth: 2.8)
+        drawEllipse(ctx, cx: 50.0, cy: 73.0, rx: 18.0, ry: 9.0, fill: colShade)
+        drawHeart(ctx, cx: 50.0, cy: 57.0, radius: 9.0, fill: colHeartPink, shine: true)
+        if happy {
+            drawHeart(ctx, cx: 50.0, cy: 14.0, radius: 7.0, fill: colHeartPink, stroke: colOutline, lineWidth: 1.6)
+        }
+        ctx.restoreGState()
+    }
+
+    public static func iconImage(kind: KawaiiIconKind) -> CGImage? {
+        let key = kind.rawValue
+        lock.lock()
+        if let cached = iconCache[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let iconPx = (kind == .miniHeart) ? 10 : 18
+        guard let ctx = makeCanvas(pxSize: iconPx) else { return nil }
+
+        switch kind {
+        case .heart, .miniHeart:
+            drawHeart(ctx, cx: 50, cy: 52, radius: 36, fill: colHeartPink, shine: true)
+
+        case .apple:
+            drawEllipse(ctx, cx: 42, cy: 58, rx: 24, ry: 27, fill: colHeartPink)
+            drawEllipse(ctx, cx: 58, cy: 58, rx: 24, ry: 27, fill: colHeartPink)
+            drawEllipse(ctx, cx: 38, cy: 48, rx: 7, ry: 10, fill: colHeartLite)
+            drawRotatedEllipse(ctx, cx: 57, cy: 25, rx: 13, ry: 6.5, angleDeg: -32, fill: colLeafMint)
+
+        case .star:
+            let path = CGMutablePath()
+            for i in 0..<10 {
+                let ang = (-90.0 + Double(i) * 36.0) * Double.pi / 180.0
+                let rad: Double = (i % 2 == 0) ? 38.0 : 17.0
+                let pt = CGPoint(x: CGFloat(50.0 + rad * cos(ang)), y: CGFloat(52.0 + rad * sin(ang)))
+                if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+            }
+            path.closeSubpath()
+            ctx.addPath(path)
+            ctx.setFillColor(colHeartPink)
+            ctx.fillPath()
+            drawEllipse(ctx, cx: 46, cy: 44, rx: 7, ry: 7, fill: colHeartLite)
+
+        case .mic:
+            let pill = CGPath(roundedRect: CGRect(x: 34, y: 14, width: 32, height: 46), cornerWidth: 16, cornerHeight: 16, transform: nil)
+            ctx.addPath(pill)
+            ctx.setFillColor(colHeartPink)
+            ctx.fillPath()
+            drawEllipse(ctx, cx: 44, cy: 30, rx: 5, ry: 8, fill: colHeartLite)
+            drawArc(ctx, cx: 50, cy: 49, rx: 28, ry: 23, startDeg: 10, endDeg: 170, stroke: colHeartPink, lineWidth: 6.5)
+            ctx.setStrokeColor(colHeartPink)
+            ctx.setLineWidth(6.5)
+            ctx.move(to: CGPoint(x: 50, y: 72))
+            ctx.addLine(to: CGPoint(x: 50, y: 86))
+            ctx.move(to: CGPoint(x: 34, y: 86))
+            ctx.addLine(to: CGPoint(x: 66, y: 86))
+            ctx.strokePath()
+
+        case .bubble:
+            drawEllipse(ctx, cx: 46, cy: 54, rx: 28, ry: 28, fill: colBubbleFil, stroke: colHeartPink, lineWidth: 6.5)
+            drawEllipse(ctx, cx: 36, cy: 44, rx: 7, ry: 5, fill: colWhite)
+            drawEllipse(ctx, cx: 74, cy: 30, rx: 12, ry: 12, fill: colBubbleFil, stroke: colHeartPink, lineWidth: 5.0)
+
+        case .gear:
+            for i in 0..<8 {
+                let ang = Double(i) * 45.0 * Double.pi / 180.0
+                drawEllipse(ctx, cx: 50.0 + CGFloat(30.0 * cos(ang)), cy: 50.0 + CGFloat(30.0 * sin(ang)), rx: 9, ry: 9, fill: colHeartPink)
+            }
+            drawEllipse(ctx, cx: 50, cy: 50, rx: 28, ry: 28, fill: colHeartPink)
+            drawEllipse(ctx, cx: 50, cy: 50, rx: 12, ry: 12, fill: colPlumBg)
+
+        case .poop:
+            drawEllipse(ctx, cx: 50, cy: 70, rx: 28, ry: 15, fill: colPoop, stroke: colOutline, lineWidth: 4.0)
+            drawEllipse(ctx, cx: 50, cy: 52, rx: 21, ry: 13, fill: colPoop, stroke: colOutline, lineWidth: 4.0)
+            drawEllipse(ctx, cx: 50, cy: 36, rx: 12, ry: 10, fill: colPoop, stroke: colOutline, lineWidth: 4.0)
+            drawEllipse(ctx, cx: 43, cy: 51, rx: 3.5, ry: 3.5, fill: colWhite)
+            drawEllipse(ctx, cx: 57, cy: 51, rx: 3.5, ry: 3.5, fill: colWhite)
+        }
+
+        guard let img = ctx.makeImage() else { return nil }
+        lock.lock()
+        iconCache[key] = img
+        lock.unlock()
+        return img
+    }
+}
+
+public struct KawaiiBunnyView: View {
+    public let species: PetSpecies
+    public let stage: PetStage
+    public let mood: PetMood
+    public let animation: PetVisualAnimation
+    public let frame: Int
+    public let size: CGFloat
+
+    public init(
+        species: PetSpecies = .bunny,
+        stage: PetStage,
+        mood: PetMood,
+        animation: PetVisualAnimation = .idle,
+        frame: Int = 0,
+        size: CGFloat = 96
+    ) {
+        self.species = species
+        self.stage = stage
+        self.mood = mood
+        self.animation = animation
+        self.frame = frame
+        self.size = size
+    }
+
+    public var body: some View {
+        if let cgImage = KawaiiArtworkRenderer.bunnyImage(
+            species: species,
+            stage: stage,
+            mood: mood,
+            animation: animation,
+            frame: frame
+        ) {
+            Image(decorative: cgImage, scale: 1.0)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            PixelSpriteView(
+                grid: PixelSprites.spriteGrid(for: stage, mood: mood, animation: animation, frame: frame),
+                size: size
+            )
+        }
+    }
+}
+
+public struct KawaiiIconView: View {
+    public let kind: KawaiiIconKind
+    public let size: CGFloat
+
+    public init(_ kind: KawaiiIconKind, size: CGFloat = 18) {
+        self.kind = kind
+        self.size = size
+    }
+
+    public var body: some View {
+        if let cgImage = KawaiiArtworkRenderer.iconImage(kind: kind) {
+            Image(decorative: cgImage, scale: 1.0)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Circle()
+                .fill(Color.pink)
                 .frame(width: size, height: size)
         }
     }

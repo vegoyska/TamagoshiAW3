@@ -11,6 +11,14 @@ struct WatchSettingsView: View {
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundColor(.green)
 
+                // 1-tap pet switcher: Bunny <-> Turtle!
+                Button(action: { viewModel.togglePetSpecies() }) {
+                    Text("\(viewModel.aiConfig.petSpecies.icon) Zwierzak: \(viewModel.aiConfig.petSpecies.displayNamePL)")
+                        .font(.system(size: 11, weight: .bold))
+                        .frame(maxWidth: .infinity)
+                }
+                .tint(.pink)
+
                 // Key status card
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Aktywne: \(viewModel.aiConfig.activeProviderShortLabel)")

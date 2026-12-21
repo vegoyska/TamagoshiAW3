@@ -5,8 +5,8 @@ import WatchKit
 public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
     case pet = 0
     case feed = 1
-    case chat = 2
-    case miniGame = 3
+    case miniGame = 2
+    case chat = 3
     case clean = 4
     case settings = 5
 
@@ -554,6 +554,32 @@ public final class WatchGameViewModel: ObservableObject {
         aiConfig.crownAutoConfirm.toggle()
         PetPersistence.saveConfig(aiConfig)
         playHaptic("click")
+    }
+
+    public func togglePetSpecies() {
+        var updated = aiConfig
+        switch updated.petSpecies {
+        case .bunny: updated.petSpecies = .turtle
+        case .turtle: updated.petSpecies = .kitty
+        case .kitty: updated.petSpecies = .bunny
+        }
+        aiConfig = updated
+        PetPersistence.saveConfig(updated)
+
+        var state = petState
+        state.name = updated.petSpecies.defaultNamePL
+        petState = state
+        PetPersistence.saveState(state)
+
+        triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.18)
+        playHaptic("success")
+        let greeting: String
+        switch updated.petSpecies {
+        case .bunny: greeting = "Cześć! Jestem króliczek Puszek!"
+        case .turtle: greeting = "Cześć! Jestem żółwik Tuptuś!"
+        case .kitty: greeting = "Miau! Cześć, jestem Kicia Kocia!"
+        }
+        SpeechHelper.shared.speak(greeting, enabled: aiConfig.ttsEnabled)
     }
 
     public func speakLastReply() {

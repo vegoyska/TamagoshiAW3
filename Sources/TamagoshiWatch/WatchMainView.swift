@@ -64,8 +64,8 @@ struct WatchMainView: View {
             let contentH = orient.isLandscape ? geo.size.width : geo.size.height
 
             ZStack {
-                // Soft pastel night-plum OLED room background
-                Color(red: 0.09, green: 0.05, blue: 0.14)
+                // Warm deep plum OLED background — exact match to the kawaii bunny visualization!
+                Color(red: 0.22, green: 0.11, blue: 0.19)
                     .edgesIgnoringSafeArea(.all)
 
                 kawaiiRoomBody(width: contentW, height: contentH)
@@ -135,7 +135,7 @@ struct WatchMainView: View {
         .sheet(isPresented: $viewModel.showMiniGameSheet, onDismiss: {
             WatchStatusBarHider.hideSystemClock()
         }) {
-            WatchMiniGameView(onFinish: { score in
+            WatchMiniGameView(species: viewModel.aiConfig.petSpecies, onFinish: { score in
                 viewModel.finishMiniGame(score: score)
             })
         }
@@ -179,44 +179,36 @@ struct WatchMainView: View {
 
     @ViewBuilder
     private func kawaiiRoomBody(width: CGFloat, height: CGFloat) -> some View {
-        VStack(spacing: 4) {
-            // Top Icon-Only Stat Strip (ZERO text!)
+        VStack(spacing: 0) {
+            // Subtle minimal top pastel stat strip (tiny clean bars, zero clutter!)
             HStack(spacing: 8) {
                 Circle()
-                    .fill(viewModel.aiConfig.isConfiguredForOnline ? Color.green : Color.pink.opacity(0.6))
-                    .frame(width: 6, height: 6)
+                    .fill(viewModel.aiConfig.isConfiguredForOnline ? Color(red: 0.58, green: 0.96, blue: 0.78) : Color(red: 1.0, green: 0.58, blue: 0.76).opacity(0.45))
+                    .frame(width: 5, height: 5)
                 Spacer()
-                CuteStatBar(icon: "🍓", value: viewModel.petState.hunger)
-                CuteStatBar(icon: "💖", value: viewModel.petState.happiness)
-                CuteStatBar(icon: "⭐", value: viewModel.petState.energy)
-                CuteStatBar(icon: "🫧", value: viewModel.petState.hygiene)
+                CuteStatBar(value: viewModel.petState.hunger, tint: Color(red: 1.0, green: 0.58, blue: 0.76))
+                CuteStatBar(value: viewModel.petState.happiness, tint: Color(red: 1.0, green: 0.48, blue: 0.70))
+                CuteStatBar(value: viewModel.petState.energy, tint: Color(red: 1.0, green: 0.86, blue: 0.52))
+                CuteStatBar(value: viewModel.petState.hygiene, tint: Color(red: 0.64, green: 0.90, blue: 1.0))
                 Spacer()
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.top, 5)
 
-            // Main Pastel Kawaii Playground (100% visual, ZERO text!)
+            // Clean borderless edge-to-edge Kawaii Bunny stage (exact visualization look!)
             ZStack {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Color(red: 0.16, green: 0.09, blue: 0.24))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color(red: 1.0, green: 0.65, blue: 0.85).opacity(0.55), lineWidth: 1.5)
-                    )
+                // Gentle floating pink pixel hearts on left & right of bunny (just like the visualization!)
+                ambientHeartsOverlay(width: width)
 
-                // Twinkling background sparkles
-                twinklingStarsOverlay(width: width)
-
-                // Animated Cute Creature (walks, blinks, bounces, hugs, knocks on glass!)
+                // Large crisp 48x48 delicate pixel-art Bunny or Turtle
                 ZStack {
-                    PixelSpriteView(
-                        grid: PixelSprites.spriteGrid(
-                            for: viewModel.petState.stage,
-                            mood: viewModel.petState.currentMood,
-                            animation: viewModel.visualAnimation,
-                            frame: viewModel.spriteFrame
-                        ),
-                        size: min(height * 0.56, 78)
+                    KawaiiBunnyView(
+                        species: viewModel.aiConfig.petSpecies,
+                        stage: viewModel.petState.stage,
+                        mood: viewModel.petState.currentMood,
+                        animation: viewModel.visualAnimation,
+                        frame: viewModel.spriteFrame,
+                        size: min(height * 0.72, 102)
                     )
                     .scaleEffect(viewModel.petScale)
                     .offset(x: viewModel.petOffsetX, y: viewModel.petBounceY)
@@ -224,11 +216,11 @@ struct WatchMainView: View {
                     .animation(.easeInOut(duration: 0.22), value: viewModel.petBounceY)
                     .animation(.spring(response: 0.35, dampingFraction: 0.6), value: viewModel.petScale)
 
-                    // Floating reaction particles (hearts, hug burst, cupcakes, bubbles, knock paws!)
+                    // Active reaction particles (hearts, hug burst, apples, bubbles, knock paws!)
                     floatingParticlesOverlay
                 }
 
-                // Cute poops in bottom-right corner if dirty
+                // Cute poops in lower-right if dirty
                 if viewModel.petState.poopCount > 0 {
                     VStack {
                         Spacer()
@@ -236,67 +228,82 @@ struct WatchMainView: View {
                             Spacer()
                             HStack(spacing: 2) {
                                 ForEach(0..<min(viewModel.petState.poopCount, 3), id: \.self) { _ in
-                                    PixelSpriteView(grid: PixelSprites.poopSprite8x8, size: 14)
+                                    KawaiiIconView(.poop, size: 15)
                                 }
                             }
-                            .padding(6)
+                            .padding(.trailing, 8)
+                            .padding(.bottom, 2)
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 6)
 
-            // Bottom Crown-Only Icon Bar (ZERO text! Smooth pastel Auto-OK bar)
+            // Clean Bottom Smooth Pastel Icon Bar (Heart, Apple, Star, Mic, Bubble, Gear)
             VStack(spacing: 3) {
                 if viewModel.aiConfig.crownAutoConfirm && selectedAction != .pet && !viewModel.petState.isHibernating {
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.white.opacity(0.18))
-                            .frame(width: min(width - 36, 118), height: 4)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color(red: 1.0, green: 0.52, blue: 0.78))
-                            .frame(width: max(3, CGFloat(dwellProgress) * min(width - 36, 118)), height: 4)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: min(width - 42, 112), height: 3)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color(red: 1.0, green: 0.56, blue: 0.76))
+                            .frame(width: max(3, CGFloat(dwellProgress) * min(width - 42, 112)), height: 3)
                     }
                 }
 
-                HStack(spacing: 4) {
+                HStack(spacing: 10) {
                     ForEach(WatchCarouselAction.allCases) { item in
                         let active = (item == selectedAction)
-                        Text(item.icon)
-                            .font(.system(size: active ? 15 : 11))
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(active ? Color(red: 1.0, green: 0.55, blue: 0.80).opacity(0.38) : Color.clear)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7)
-                                    .stroke(active ? Color(red: 1.0, green: 0.72, blue: 0.88) : Color.clear, lineWidth: 1.2)
+                        KawaiiIconView(kawaiiIconKind(for: item), size: active ? 20 : 15)
+                            .opacity(active ? 1.0 : 0.68)
+                            .padding(3)
+                            .background(
+                                Circle()
+                                    .fill(active ? Color(red: 1.0, green: 0.56, blue: 0.76).opacity(0.28) : Color.clear)
                             )
-                            .cornerRadius(7)
+                            .animation(.easeInOut(duration: 0.15), value: active)
                     }
                 }
             }
-            .padding(.bottom, 5)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func kawaiiIconKind(for action: WatchCarouselAction) -> KawaiiIconKind {
+        switch action {
+        case .pet: return .heart
+        case .feed: return .apple
+        case .miniGame: return .star
+        case .chat: return .mic
+        case .clean: return .bubble
+        case .settings: return .gear
         }
     }
 
     @ViewBuilder
-    private func twinklingStarsOverlay(width: CGFloat) -> some View {
+    private func ambientHeartsOverlay(width: CGFloat) -> some View {
+        let bob: CGFloat = viewModel.spriteFrame == 0 ? -2.0 : 2.0
         ZStack {
-            PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: viewModel.spriteFrame == 0 ? 10 : 7)
-                .opacity(viewModel.spriteFrame == 0 ? 0.85 : 0.35)
-                .offset(x: -width * 0.34, y: -24)
+            // Left floating glossy pastel hearts
+            KawaiiIconView(.heart, size: 15)
+                .opacity(0.92)
+                .offset(x: -width * 0.31, y: -12 + bob)
 
-            PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: viewModel.spriteFrame == 1 ? 10 : 7)
-                .opacity(viewModel.spriteFrame == 1 ? 0.85 : 0.35)
-                .offset(x: width * 0.34, y: -22)
+            KawaiiIconView(.miniHeart, size: 9)
+                .opacity(0.80)
+                .offset(x: -width * 0.35, y: 12 - bob)
 
-            if viewModel.petState.currentMood == .ecstatic || viewModel.petState.currentMood == .happy {
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 9)
-                    .opacity(viewModel.spriteFrame == 0 ? 0.65 : 0.25)
-                    .offset(x: width * 0.30, y: 18)
-            }
+            // Right floating glossy pastel hearts
+            KawaiiIconView(.heart, size: 16)
+                .opacity(0.92)
+                .offset(x: width * 0.31, y: -14 - bob)
+
+            KawaiiIconView(.miniHeart, size: 9)
+                .opacity(0.80)
+                .offset(x: width * 0.36, y: 10 + bob)
         }
+        .animation(.easeInOut(duration: 0.6), value: viewModel.spriteFrame)
     }
 
     @ViewBuilder
@@ -308,60 +315,58 @@ struct WatchMainView: View {
 
         case .hearts:
             ZStack {
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 16)
+                KawaiiIconView(.heart, size: 17)
                     .offset(x: -28, y: lift)
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 18)
+                KawaiiIconView(.heart, size: 20)
                     .offset(x: 0, y: lift - 10)
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 14)
+                KawaiiIconView(.heart, size: 15)
                     .offset(x: 28, y: lift + 2)
             }
             .animation(.easeOut(duration: 0.45), value: viewModel.effectPulse)
 
         case .bigHugHearts:
             ZStack {
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 22)
+                KawaiiIconView(.heart, size: 22)
                     .offset(x: -36, y: lift - 4)
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 24)
+                KawaiiIconView(.heart, size: 24)
                     .offset(x: 0, y: lift - 14)
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 22)
+                KawaiiIconView(.heart, size: 22)
                     .offset(x: 36, y: lift - 4)
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 16)
+                KawaiiIconView(.star, size: 15)
                     .offset(x: -22, y: 14)
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 16)
+                KawaiiIconView(.star, size: 15)
                     .offset(x: 22, y: 14)
             }
             .animation(.easeOut(duration: 0.40), value: viewModel.effectPulse)
 
         case .cupcakes:
             ZStack {
-                PixelSpriteView(grid: PixelSprites.cupcakeSprite8x8, size: 18)
+                KawaiiIconView(.apple, size: 19)
                     .offset(x: -26, y: lift + 4)
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 14)
+                KawaiiIconView(.star, size: 15)
                     .offset(x: 26, y: lift)
             }
             .animation(.easeOut(duration: 0.40), value: viewModel.effectPulse)
 
         case .bubbles:
             ZStack {
-                PixelSpriteView(grid: PixelSprites.bubbleSprite8x8, size: 16)
+                KawaiiIconView(.bubble, size: 17)
                     .offset(x: -32, y: lift)
-                PixelSpriteView(grid: PixelSprites.bubbleSprite8x8, size: 20)
+                KawaiiIconView(.bubble, size: 21)
                     .offset(x: 26, y: lift - 8)
-                PixelSpriteView(grid: PixelSprites.bubbleSprite8x8, size: 14)
+                KawaiiIconView(.bubble, size: 14)
                     .offset(x: 6, y: lift + 6)
             }
             .animation(.easeOut(duration: 0.45), value: viewModel.effectPulse)
 
         case .knock:
             ZStack {
-                Text("🐾")
-                    .font(.system(size: viewModel.effectPulse ? 20 : 14))
-                    .offset(x: -34, y: -6)
-                Text("🐾")
-                    .font(.system(size: viewModel.effectPulse ? 14 : 20))
-                    .offset(x: 34, y: -6)
-                PixelSpriteView(grid: PixelSprites.heartSprite8x8, size: 16)
-                    .offset(x: 0, y: lift - 12)
+                KawaiiIconView(.heart, size: 17)
+                    .offset(x: -30, y: lift - 4)
+                KawaiiIconView(.heart, size: 17)
+                    .offset(x: 30, y: lift - 4)
+                KawaiiIconView(.star, size: 16)
+                    .offset(x: 0, y: lift - 14)
             }
             .animation(.easeInOut(duration: 0.25), value: viewModel.effectPulse)
 
@@ -378,11 +383,11 @@ struct WatchMainView: View {
 
         case .stars:
             ZStack {
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 18)
+                KawaiiIconView(.star, size: 18)
                     .offset(x: -30, y: lift)
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 20)
+                KawaiiIconView(.star, size: 20)
                     .offset(x: 0, y: lift - 10)
-                PixelSpriteView(grid: PixelSprites.sparkleSprite8x8, size: 18)
+                KawaiiIconView(.star, size: 18)
                     .offset(x: 30, y: lift)
             }
             .animation(.easeOut(duration: 0.4), value: viewModel.effectPulse)
@@ -391,27 +396,22 @@ struct WatchMainView: View {
 }
 
 private struct CuteStatBar: View {
-    let icon: String
     let value: Double
+    let tint: Color
 
     private var barColor: Color {
-        if value < 25.0 { return Color(red: 1.0, green: 0.40, blue: 0.55) }
-        if value < 55.0 { return Color(red: 1.0, green: 0.82, blue: 0.42) }
-        return Color(red: 0.55, green: 0.96, blue: 0.80)
+        if value < 25.0 { return Color(red: 1.0, green: 0.36, blue: 0.48) }
+        return tint
     }
 
     var body: some View {
-        VStack(spacing: 1) {
-            Text(icon)
-                .font(.system(size: 9))
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.white.opacity(0.18))
-                    .frame(width: 18, height: 3.5)
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(barColor)
-                    .frame(width: max(2, CGFloat(value / 100.0) * 18.0), height: 3.5)
-            }
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 22, height: 3.5)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(barColor)
+                .frame(width: max(2, CGFloat(value / 100.0) * 22.0), height: 3.5)
         }
     }
 }

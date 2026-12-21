@@ -27,6 +27,10 @@ Thumbs.db
 *.mobileprovision
 
 # 3D CAD binary exports (regenerated from case_3d/*.py)
+case_3d/**/*.stl
+case_3d/**/*.step
+case_3d/**/*.png
+case_3d/**/*.svg
 case_3d/*.stl
 case_3d/*.step
 case_3d/*.png
