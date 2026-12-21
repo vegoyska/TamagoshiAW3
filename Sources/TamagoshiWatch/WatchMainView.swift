@@ -276,34 +276,35 @@ struct WatchMainView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Clean Bottom Smooth Pastel Icon Bar (Heart, Apple, Star, Mic, Bubble, Gear)
+            // Clean Bottom Colorful Pastel Icon Bar — exact fit inside 38mm (144 pt / 170 pt, zero edge clipping!)
             VStack(spacing: 3) {
                 if viewModel.aiConfig.crownAutoConfirm && selectedAction != .pet && !viewModel.petState.isHibernating {
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color.white.opacity(0.16))
-                            .frame(width: min(width - 42, 112), height: 3)
+                            .frame(width: min(width - 48, 108), height: 3)
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color(red: 1.0, green: 0.56, blue: 0.76))
-                            .frame(width: max(3, CGFloat(dwellProgress) * min(width - 42, 112)), height: 3)
+                            .frame(width: max(3, CGFloat(dwellProgress) * min(width - 48, 108)), height: 3)
                     }
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 4) {
                     ForEach(WatchCarouselAction.allCases) { item in
                         let active = (item == selectedAction)
-                        KawaiiIconView(kawaiiIconKind(for: item), size: active ? 20 : 15)
-                            .opacity(active ? 1.0 : 0.68)
+                        KawaiiIconView(kawaiiIconKind(for: item), size: active ? 18 : 14)
+                            .opacity(active ? 1.0 : 0.78)
                             .padding(3)
                             .background(
                                 Circle()
-                                    .fill(active ? Color(red: 1.0, green: 0.56, blue: 0.76).opacity(0.28) : Color.clear)
+                                    .fill(active ? Color(red: 1.0, green: 0.56, blue: 0.76).opacity(0.32) : Color.clear)
                             )
                             .animation(.easeInOut(duration: 0.15), value: active)
                     }
                 }
+                .padding(.horizontal, 8)
             }
-            .padding(.bottom, 6)
+            .padding(.bottom, 8)
         }
     }
 

@@ -134,8 +134,15 @@ def generate_pbxproj():
     ios_assets = "Resources/iOS/Assets.xcassets"
     watch_assets = "Resources/watchOS/Assets.xcassets"
 
+    # Discover bundled fairytale MP3 voice clips for Watch app (Resources/watchOS/Sounds/*.mp3)
+    sounds_dir = ROOT / "Resources" / "watchOS" / "Sounds"
+    watch_sound_files = sorted(
+        f"Resources/watchOS/Sounds/{p.name}"
+        for p in sounds_dir.glob("*.mp3")
+    ) if sounds_dir.exists() else []
+
     file_map = {}
-    all_paths = set(core_files + host_only_files + watch_only_files + [ios_assets, watch_assets])
+    all_paths = set(core_files + host_only_files + watch_only_files + [ios_assets, watch_assets] + watch_sound_files)
     for p in all_paths:
         f_id = make_id(f"FR:{p}")
         b_host_id = make_id(f"BF_HOST:{p}")
@@ -201,12 +208,21 @@ def generate_pbxproj():
     f_watch_assets, _, b_watch_assets = file_map[watch_assets]
     pbx.append(f"\t\t{b_watch_assets} /* Assets.xcassets in Resources */ = {{isa = PBXBuildFile; fileRef = {f_watch_assets}; }};")
 
+    for sp in watch_sound_files:
+        f_sp, _, b_watch_sp = file_map[sp]
+        pbx.append(f"\t\t{b_watch_sp} /* {Path(sp).name} in Resources */ = {{isa = PBXBuildFile; fileRef = {f_sp}; }};")
+
     pbx.append("/* End PBXBuildFile section */")
 
     pbx.append("\n/* Begin PBXFileReference section */")
     for p in all_paths:
         f_id, _, _ = file_map[p]
-        file_type = "folder.assetcatalog" if p.endswith(".xcassets") else "sourcecode.swift"
+        if p.endswith(".xcassets"):
+            file_type = "folder.assetcatalog"
+        elif p.endswith(".mp3"):
+            file_type = "audio.mp3"
+        else:
+            file_type = "sourcecode.swift"
         pbx.append(f"\t\t{f_id} /* {Path(p).name} */ = {{isa = PBXFileReference; lastKnownFileType = {file_type}; path = \"{p}\"; sourceTree = \"<group>\"; }};")
 
     pbx.append(f"\t\t{host_product_id} /* TamagoshiHost.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TamagoshiHost.app; sourceTree = BUILT_PRODUCTS_DIR; }};")
@@ -240,6 +256,8 @@ def generate_pbxproj():
     pbx.append("\t\t\tchildren = (")
     pbx.append(f"\t\t\t\t{file_map[ios_assets][0]},")
     pbx.append(f"\t\t\t\t{file_map[watch_assets][0]},")
+    for sp in watch_sound_files:
+        pbx.append(f"\t\t\t\t{file_map[sp][0]},")
     pbx.append("\t\t\t);")
     pbx.append("\t\t\tname = Resources;")
     pbx.append("\t\t\tsourceTree = \"<group>\";")
@@ -323,6 +341,8 @@ def generate_pbxproj():
     pbx.append("\t\t\tbuildActionMask = 2147483647;")
     pbx.append("\t\t\tfiles = (")
     pbx.append(f"\t\t\t\t{b_watch_assets} /* Assets.xcassets in Resources */,")
+    for sp in watch_sound_files:
+        pbx.append(f"\t\t\t\t{file_map[sp][2]} /* {Path(sp).name} in Resources */,")
     pbx.append("\t\t\t);")
     pbx.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     pbx.append("\t\t};")

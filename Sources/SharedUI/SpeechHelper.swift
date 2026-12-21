@@ -20,7 +20,8 @@ public final class SpeechHelper {
     public static let shared = SpeechHelper()
 
     private let synthesizer = AVSpeechSynthesizer()
-    private var audioPlayer: AVAudioPlayer?
+    private var effectPlayer: AVAudioPlayer?
+    private var voicePlayer: AVAudioPlayer?
     private var pendingSpeechWork: DispatchWorkItem?
     private var wavCache: [KawaiiSoundEffect: Data] = [:]
     private let cacheLock = NSLock()
@@ -63,14 +64,60 @@ public final class SpeechHelper {
             guard let self = self else { return }
             do {
                 let player = try AVAudioPlayer(data: wavData)
-                player.volume = 1.0
+                player.volume = 0.85
                 player.prepareToPlay()
                 player.play()
-                self.audioPlayer = player
+                self.effectPlayer = player
             } catch {
                 // Ignore audio player error on unsupported audio routes
             }
         }
+    }
+
+    /// Plays a bundled studio fairytale Polish MP3 voice clip (clean, warm, zero robotics!),
+    /// falling back to AVSpeechSynthesizer only if the bundle resource is unavailable.
+    public func playVoiceClip(_ clipName: String, fallbackText: String, enabled: Bool) {
+        guard enabled else { return }
+        configureAudioSession()
+
+        if let url = Bundle.main.url(forResource: clipName, withExtension: "mp3") {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if self.synthesizer.isSpeaking {
+                    self.synthesizer.stopSpeaking(at: .immediate)
+                }
+                do {
+                    let player = try AVAudioPlayer(contentsOf: url)
+                    player.volume = 1.0
+                    player.prepareToPlay()
+                    player.play()
+                    self.voicePlayer = player
+                } catch {
+                    self.speak(fallbackText, enabled: true)
+                }
+            }
+        } else {
+            speak(fallbackText, enabled: true)
+        }
+    }
+
+    /// Plays a cute animal/cartoon sound effect first, then a crystal-clear studio fairytale voice clip!
+    public func playEffectAndVoiceClip(
+        _ effect: KawaiiSoundEffect,
+        clipName: String,
+        fallbackText: String,
+        enabled: Bool,
+        delaySeconds: Double = 0.36
+    ) {
+        guard enabled else { return }
+        pendingSpeechWork?.cancel()
+        playEffect(effect, enabled: true)
+
+        let work = DispatchWorkItem { [weak self] in
+            self?.playVoiceClip(clipName, fallbackText: fallbackText, enabled: true)
+        }
+        pendingSpeechWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: work)
     }
 
     /// Plays a realistic animal sound effect first, then speaks a warm natural Polish phrase.
@@ -113,7 +160,8 @@ public final class SpeechHelper {
     public func stop() {
         pendingSpeechWork?.cancel()
         pendingSpeechWork = nil
-        audioPlayer?.stop()
+        effectPlayer?.stop()
+        voicePlayer?.stop()
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }

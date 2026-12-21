@@ -116,7 +116,18 @@ public final class WatchGameViewModel: ObservableObject {
         PetPersistence.saveState(loadedState)
         self.petState = loadedState
 
-        let loadedConfig = PetPersistence.loadConfig()
+        var loadedConfig = PetPersistence.loadConfig()
+        // One-time 180-deg flip migration for v1.6 so the active watch orientation flips immediately
+        let flipMigrationKey = "tamagoshi_v16_flip180_applied"
+        if !UserDefaults.standard.bool(forKey: flipMigrationKey) {
+            UserDefaults.standard.set(true, forKey: flipMigrationKey)
+            if loadedConfig.orientationMode == .landscapeRight {
+                loadedConfig.orientationMode = .landscapeLeft
+            } else if loadedConfig.orientationMode == .landscapeLeft {
+                loadedConfig.orientationMode = .landscapeRight
+            }
+            PetPersistence.saveConfig(loadedConfig)
+        }
         self.aiConfig = loadedConfig
         self.aiStatus = Self.statusFromConfig(loadedConfig)
         self.visualAnimation = .idle
@@ -298,30 +309,11 @@ public final class WatchGameViewModel: ObservableObject {
                 triggerVisualReaction(.knocking, effect: .knock, ticks: 6, scale: 1.28)
                 playHaptic("notification")
                 if aiConfig.ttsEnabled {
-                    let knockPhrases: [String]
-                    switch aiConfig.petSpecies {
-                    case .kitty:
-                        knockPhrases = [
-                            "Puk, puk! Miau, pobawisz się z Kicią?",
-                            "Miau! Jestem tutaj, pogłaszcz mnie!",
-                            "Puk, puk! Przytulisz Kicię?"
-                        ]
-                    case .turtle:
-                        knockPhrases = [
-                            "Puk, puk! Tuptuś chce się bawić!",
-                            "Hej! Jestem tutaj!",
-                            "Puk, puk! Przytulisz żółwika?"
-                        ]
-                    case .bunny:
-                        knockPhrases = [
-                            "Puk, puk! Pobawisz się ze mną?",
-                            "Puk, puk! Jestem tutaj!",
-                            "Hej! Przytulisz króliczka?"
-                        ]
-                    }
-                    SpeechHelper.shared.playEffectAndSpeak(
+                    let knockClip = Bool.random() ? "voice_knock_1" : "voice_knock_2"
+                    SpeechHelper.shared.playEffectAndVoiceClip(
                         .glassKnock,
-                        text: knockPhrases.randomElement() ?? "Puk, puk!",
+                        clipName: knockClip,
+                        fallbackText: "Puk, puk! Pobawisz się ze mną?",
                         enabled: true,
                         delaySeconds: 0.34
                     )
@@ -331,12 +323,10 @@ public final class WatchGameViewModel: ObservableObject {
                 triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.16)
                 playHaptic("success")
                 if aiConfig.ttsEnabled {
-                    let heartPhrases = aiConfig.petSpecies == .kitty
-                        ? ["Miau! Wysyłam Ci serduszko!", "Mrrr, bardzo Cię lubię!", "Buziak od Kici!"]
-                        : ["Wysyłam Ci serduszko!", "Bardzo Cię lubię!", "Buziak i serduszka dla Ciebie!"]
-                    SpeechHelper.shared.playEffectAndSpeak(
+                    SpeechHelper.shared.playEffectAndVoiceClip(
                         primaryVoiceEffect(forHug: false),
-                        text: heartPhrases.randomElement() ?? "Wysyłam serduszko!",
+                        clipName: "voice_hearts",
+                        fallbackText: "Wysyłam Ci wielkie, różowe serduszko!",
                         enabled: true,
                         delaySeconds: 0.40
                     )
@@ -429,12 +419,11 @@ public final class WatchGameViewModel: ObservableObject {
             animTicksRemaining = 0
             petScale = 1.0
             playHaptic("notification")
-            SpeechHelper.shared.playEffectAndSpeak(.lullaby, text: "Dobranoc, słodkich snów!", enabled: aiConfig.ttsEnabled, delaySeconds: 0.52)
+            SpeechHelper.shared.playEffectAndVoiceClip(.lullaby, clipName: "voice_sleep", fallbackText: "Dobranoc, słodkich snów!", enabled: aiConfig.ttsEnabled, delaySeconds: 0.50)
         } else {
             triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 6, scale: 1.18)
             playHaptic("directionUp")
-            let wakeLine = aiConfig.petSpecies == .kitty ? "Miau! Dzień dobry, już nie śpię!" : "Dzień dobry! Już nie śpię!"
-            SpeechHelper.shared.playEffectAndSpeak(.wakeChime, text: wakeLine, enabled: aiConfig.ttsEnabled, delaySeconds: 0.48)
+            SpeechHelper.shared.playEffectAndVoiceClip(.wakeChime, clipName: "voice_wake", fallbackText: "Dzień dobry! Już nie śpię!", enabled: aiConfig.ttsEnabled, delaySeconds: 0.46)
         }
     }
 
@@ -505,19 +494,36 @@ public final class WatchGameViewModel: ObservableObject {
         speechBubble = outcome.reactionTextPL
         playHaptic(outcome.hapticKind)
 
-        // Pair realistic cute animal/cartoon sound effect with warm natural Polish voice!
+        // Pair realistic cute animal/cartoon sound effect with studio fairytale Polish voice clip!
         let fx: KawaiiSoundEffect
+        let clip: String
         switch action {
-        case .feed:            fx = .munch
-        case .clean:           fx = .bubbles
-        case .hug:             fx = primaryVoiceEffect(forHug: true)
-        case .pet:             fx = primaryVoiceEffect(forHug: false)
-        case .revive:          fx = .wakeChime
-        case .miniGameScore:   fx = .wakeChime
-        case .play:            fx = primaryVoiceEffect(forHug: false)
-        case .toggleSleep:     fx = updated.isSleeping ? .lullaby : .wakeChime
+        case .feed:
+            fx = .munch
+            clip = Bool.random() ? "voice_feed_1" : "voice_feed_2"
+        case .clean:
+            fx = .bubbles
+            clip = Bool.random() ? "voice_clean_1" : "voice_clean_2"
+        case .hug:
+            fx = primaryVoiceEffect(forHug: true)
+            clip = Bool.random() ? "voice_hug_1" : "voice_hug_2"
+        case .pet:
+            fx = primaryVoiceEffect(forHug: false)
+            clip = ["voice_pet_1", "voice_pet_2", "voice_pet_3"].randomElement() ?? "voice_pet_1"
+        case .revive:
+            fx = .wakeChime
+            clip = "voice_wake"
+        case .miniGameScore:
+            fx = .wakeChime
+            clip = "voice_win"
+        case .play:
+            fx = primaryVoiceEffect(forHug: false)
+            clip = "voice_pet_2"
+        case .toggleSleep:
+            fx = updated.isSleeping ? .lullaby : .wakeChime
+            clip = updated.isSleeping ? "voice_sleep" : "voice_wake"
         }
-        SpeechHelper.shared.playEffectAndSpeak(fx, text: outcome.reactionTextPL, enabled: aiConfig.ttsEnabled, delaySeconds: 0.40)
+        SpeechHelper.shared.playEffectAndVoiceClip(fx, clipName: clip, fallbackText: outcome.reactionTextPL, enabled: aiConfig.ttsEnabled, delaySeconds: 0.38)
     }
 
     public func sendUserMessage(_ rawText: String) {
@@ -660,13 +666,20 @@ public final class WatchGameViewModel: ObservableObject {
 
         triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.18)
         playHaptic("success")
+        let helloClip: String
         let greeting: String
         switch updated.petSpecies {
-        case .bunny: greeting = "Cześć! Jestem króliczek Puszek!"
-        case .turtle: greeting = "Cześć! Jestem żółwik Tuptuś!"
-        case .kitty: greeting = "Miau! Cześć, jestem Kicia Kocia!"
+        case .bunny:
+            helloClip = "voice_hello_bunny"
+            greeting = "Cześć! Jestem króliczek Puszek!"
+        case .turtle:
+            helloClip = "voice_hello_turtle"
+            greeting = "Cześć! Jestem żółwik Tuptuś!"
+        case .kitty:
+            helloClip = "voice_hello_kitty"
+            greeting = "Miau! Cześć, jestem Kicia Kocia!"
         }
-        SpeechHelper.shared.playEffectAndSpeak(primaryVoiceEffect(forHug: false), text: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.42)
+        SpeechHelper.shared.playEffectAndVoiceClip(primaryVoiceEffect(forHug: false), clipName: helloClip, fallbackText: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.40)
     }
 
     public func speakLastReply() {
