@@ -147,6 +147,7 @@ public struct AIConfig: Codable, Equatable {
     public var ttsEnabled: Bool
     public var networkMode: WatchNetworkMode
     public var orientationMode: WatchOrientationMode
+    public var crownAutoConfirm: Bool
     public var preferIPhoneRelay: Bool
     public var updatedAt: Date
 
@@ -165,6 +166,7 @@ public struct AIConfig: Codable, Equatable {
         ttsEnabled: Bool = true,
         networkMode: WatchNetworkMode = .directWiFi,
         orientationMode: WatchOrientationMode = .landscapeRight,
+        crownAutoConfirm: Bool = true,
         preferIPhoneRelay: Bool = false,
         updatedAt: Date = Date()
     ) {
@@ -182,6 +184,7 @@ public struct AIConfig: Codable, Equatable {
         self.ttsEnabled = ttsEnabled
         self.networkMode = networkMode
         self.orientationMode = orientationMode
+        self.crownAutoConfirm = crownAutoConfirm
         self.preferIPhoneRelay = preferIPhoneRelay
         self.updatedAt = updatedAt
     }
@@ -189,7 +192,7 @@ public struct AIConfig: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case activePreset, provider, apiKey, geminiAPIKey, grokAPIKey, customAPIKey
         case geminiModel, grokModel, baseURL, model, customPersona, ttsEnabled
-        case networkMode, orientationMode, preferIPhoneRelay, updatedAt
+        case networkMode, orientationMode, crownAutoConfirm, preferIPhoneRelay, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -232,6 +235,7 @@ public struct AIConfig: Codable, Equatable {
         self.ttsEnabled = try c.decodeIfPresent(Bool.self, forKey: .ttsEnabled) ?? true
         self.networkMode = decodedNetMode
         self.orientationMode = try c.decodeIfPresent(WatchOrientationMode.self, forKey: .orientationMode) ?? .landscapeRight
+        self.crownAutoConfirm = try c.decodeIfPresent(Bool.self, forKey: .crownAutoConfirm) ?? true
         self.preferIPhoneRelay = decodedNetMode == .phoneRelayFirst
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }

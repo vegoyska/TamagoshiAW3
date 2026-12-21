@@ -14,14 +14,18 @@ public enum AIClientError: Error, Equatable {
             return "brak klucza API"
         case .invalidURL:
             return "błędny adres URL"
-        case .httpError(let code, _):
-            return "HTTP \(code)"
+        case .httpError(let code, let snippet):
+            let clean = snippet.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty {
+                return "HTTP \(code)"
+            }
+            return "HTTP \(code): \(String(clean.prefix(90)))"
         case .malformedResponse:
             return "błędny JSON"
         case .emptyResponse:
             return "pusta odpowiedź"
-        case .networkFailure:
-            return "brak sieci/timeout"
+        case .networkFailure(let detail):
+            return detail.isEmpty ? "brak sieci/timeout" : detail
         }
     }
 }
@@ -114,8 +118,22 @@ public enum TamagoshiAIClient {
             throw AIClientError.notConfigured
 
         case .gemini:
-            let encodedModel = trimmedModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmedModel
-            let urlString = "\(config.trimmedBaseURL)/models/\(encodedModel):generateContent"
+            var normalizedBase = config.trimmedBaseURL
+            if !normalizedBase.lowercased().contains("googleapis.com") {
+                normalizedBase = "https://generativelanguage.googleapis.com/v1beta"
+            }
+            if normalizedBase.hasSuffix("/models") {
+                normalizedBase = String(normalizedBase.dropLast("/models".count))
+            }
+            var cleanModel = trimmedModel
+            if cleanModel.hasPrefix("models/") {
+                cleanModel = String(cleanModel.dropFirst("models/".count))
+            }
+            if cleanModel.isEmpty {
+                cleanModel = "gemini-2.5-flash"
+            }
+            let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
+            let urlString = "\(normalizedBase)/models/\(encodedModel):generateContent"
             guard let url = URL(string: urlString) else {
                 throw AIClientError.invalidURL(urlString)
             }
@@ -318,47 +336,68 @@ public enum TamagoshiAIClient {
             )
         }
 
-        do {
-            let request = try buildURLRequest(
-                config: config,
-                petState: petState,
-                history: history,
-                userMessage: userMessage,
-                now: now,
-                calendar: calendar
-            )
-            let (data, response) = try await session.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
+        let candidateModels: [String]
+        if config.provider == .gemini {
+            let defaults = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+            let primary = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            var list: [String] = []
+            if !primary.isEmpty { list.append(primary) }
+            for m in defaults where !list.contains(m) {
+                list.append(m)
             }
-            let parsed = try parseAIResponse(
-                provider: config.provider,
-                data: data,
-                httpStatus: httpResponse.statusCode
-            )
-            let label = config.activeProviderShortLabel
-            return AIExchangeResult(
-                replyText: parsed.text,
-                moodDelta: parsed.moodDelta,
-                isFromAI: true,
-                status: .okOnline(providerLabel: label)
-            )
-        } catch let err as AIClientError {
-            let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
-            return AIExchangeResult(
-                replyText: text,
-                moodDelta: 0,
-                isFromAI: false,
-                status: .fallbackOffline(errorSummary: err.shortDescriptionPL)
-            )
-        } catch {
-            let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
-            return AIExchangeResult(
-                replyText: text,
-                moodDelta: 0,
-                isFromAI: false,
-                status: .fallbackOffline(errorSummary: "brak sieci")
-            )
+            candidateModels = list
+        } else {
+            candidateModels = [config.model]
         }
+
+        var lastError: AIClientError = .networkFailure("brak sieci")
+        for candidateModel in candidateModels {
+            var attemptConfig = config
+            attemptConfig.model = candidateModel
+            do {
+                let request = try buildURLRequest(
+                    config: attemptConfig,
+                    petState: petState,
+                    history: history,
+                    userMessage: userMessage,
+                    now: now,
+                    calendar: calendar
+                )
+                let (data, response) = try await session.data(for: request)
+                guard let httpResponse = response as? HTTPURLResponse else {
+                    throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
+                }
+                let parsed = try parseAIResponse(
+                    provider: attemptConfig.provider,
+                    data: data,
+                    httpStatus: httpResponse.statusCode
+                )
+                let label = attemptConfig.activeProviderShortLabel
+                return AIExchangeResult(
+                    replyText: parsed.text,
+                    moodDelta: parsed.moodDelta,
+                    isFromAI: true,
+                    status: .okOnline(providerLabel: label)
+                )
+            } catch let err as AIClientError {
+                lastError = err
+                // Retry next Gemini model only if HTTP 404 (model not found / deprecated)
+                if case .httpError(let code, _) = err, code == 404, config.provider == .gemini {
+                    continue
+                }
+                break
+            } catch {
+                lastError = .networkFailure(error.localizedDescription)
+                break
+            }
+        }
+
+        let text = offlineReply(for: userMessage, petState: petState, now: now, calendar: calendar)
+        return AIExchangeResult(
+            replyText: text,
+            moodDelta: 0,
+            isFromAI: false,
+            status: .fallbackOffline(errorSummary: lastError.shortDescriptionPL)
+        )
     }
 }

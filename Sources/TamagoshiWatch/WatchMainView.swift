@@ -1,20 +1,52 @@
 import SwiftUI
+import ObjectiveC.runtime
+
+/// Safely hides the system digital clock in the top-right corner on watchOS 8
+/// for private sideloaded builds using runtime selector checks (no-op if unavailable).
+private enum WatchStatusBarHider {
+    static func hideSystemClock() {
+        guard let appClass = NSClassFromString("PUICApplication") as? NSObject.Type else {
+            return
+        }
+        let sharedSel = NSSelectorFromString("sharedPUICApplication")
+        guard appClass.responds(to: sharedSel),
+              let app = appClass.perform(sharedSel)?.takeUnretainedValue() as? NSObject else {
+            return
+        }
+
+        let hideTimeSel = NSSelectorFromString("_setStatusBarTimeHidden:animated:completion:")
+        if app.responds(to: hideTimeSel),
+           let imp = class_getMethodImplementation(type(of: app), hideTimeSel) {
+            typealias HideTimeFn = @convention(c) (AnyObject, Selector, ObjCBool, ObjCBool, AnyObject?) -> Void
+            let fn = unsafeBitCast(imp, to: HideTimeFn.self)
+            fn(app, hideTimeSel, ObjCBool(true), ObjCBool(false), nil)
+        }
+    }
+}
 
 /// Full-screen landscape Tamagotchi console for Apple Watch Series 3.
-/// Navigation is driven exclusively by rotating the Digital Crown (no touch arrow buttons).
-/// Tapping anywhere on the creature screen triggers the Crown-selected interaction (default: pet);
-/// long-pressing anywhere opens Voice AI Chat directly.
+/// - Navigation & action confirmation: rotate Digital Crown to an icon and hold 1.2s for Auto-OK (zero touch needed!).
+/// - Touch screen: reserved strictly for petting / interacting with the creature itself (and long-press for instant Voice AI).
+/// - System clock hidden via WatchStatusBarHider on watchOS 8.
 struct WatchMainView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var viewModel: WatchGameViewModel
     @State private var crownValue: Double = 0.0
+    @State private var dwellProgress: Double = 0.0 // 0.0 ... 1.0
+    @State private var lastDwellAction: WatchCarouselAction = .pet
 
     private let animTimer = Timer.publish(every: 0.65, on: .main, in: .common).autoconnect()
+    private let dwellTimer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
 
     private var selectedAction: WatchCarouselAction {
         let count = WatchCarouselAction.allCases.count
         let idx = Int(crownValue.rounded()) % count
         let normalized = idx < 0 ? (idx + count) : idx
         return WatchCarouselAction(rawValue: normalized) ?? .pet
+    }
+
+    private var anySheetPresented: Bool {
+        return viewModel.showChatSheet || viewModel.showMiniGameSheet || viewModel.showSettingsSheet
     }
 
     var body: some View {
@@ -36,6 +68,9 @@ struct WatchMainView: View {
             .onTapGesture {
                 if viewModel.petState.isHibernating {
                     viewModel.applyPetAction(.revive)
+                } else if viewModel.aiConfig.crownAutoConfirm {
+                    // Touch screen is strictly for interacting/petting the creature!
+                    viewModel.tapPet()
                 } else {
                     viewModel.triggerCarouselAction(selectedAction)
                 }
@@ -57,19 +92,72 @@ struct WatchMainView: View {
             isContinuous: true,
             isHapticFeedbackEnabled: true
         )
+        .onAppear {
+            WatchStatusBarHider.hideSystemClock()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                WatchStatusBarHider.hideSystemClock()
+            }
+        }
+        .onChange(of: selectedAction) { newAction in
+            lastDwellAction = newAction
+            dwellProgress = 0.0
+        }
         .onReceive(animTimer) { _ in
             viewModel.tickAnimationAndTime()
+            WatchStatusBarHider.hideSystemClock()
         }
-        .sheet(isPresented: $viewModel.showChatSheet) {
+        .onReceive(dwellTimer) { _ in
+            stepCrownAutoConfirm()
+        }
+        .sheet(isPresented: $viewModel.showChatSheet, onDismiss: {
+            WatchStatusBarHider.hideSystemClock()
+        }) {
             WatchChatView(viewModel: viewModel)
         }
-        .sheet(isPresented: $viewModel.showMiniGameSheet) {
+        .sheet(isPresented: $viewModel.showMiniGameSheet, onDismiss: {
+            WatchStatusBarHider.hideSystemClock()
+        }) {
             WatchMiniGameView(onFinish: { score in
                 viewModel.finishMiniGame(score: score)
             })
         }
-        .sheet(isPresented: $viewModel.showSettingsSheet) {
+        .sheet(isPresented: $viewModel.showSettingsSheet, onDismiss: {
+            WatchStatusBarHider.hideSystemClock()
+        }) {
             WatchSettingsView(viewModel: viewModel)
+        }
+    }
+
+    private func stepCrownAutoConfirm() {
+        guard viewModel.aiConfig.crownAutoConfirm,
+              !anySheetPresented,
+              !viewModel.petState.isHibernating else {
+            dwellProgress = 0.0
+            return
+        }
+
+        let current = selectedAction
+        // Resting position (.pet) never auto-fires — touch screen to pet the creature!
+        if current == .pet {
+            dwellProgress = 0.0
+            return
+        }
+
+        if current != lastDwellAction {
+            lastDwellAction = current
+            dwellProgress = 0.0
+            return
+        }
+
+        // 8 ticks * 0.15s = 1.20 seconds hold on selected Crown action -> auto-confirm!
+        dwellProgress = min(1.0, dwellProgress + 0.125)
+        if dwellProgress >= 1.0 {
+            dwellProgress = 0.0
+            crownValue = 0.0 // Return safely to resting .pet position after triggering
+            lastDwellAction = .pet
+            viewModel.triggerCarouselAction(current)
         }
     }
 
@@ -148,9 +236,9 @@ struct WatchMainView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 5)
 
-            // Bottom Crown-Only Action Bar (No touch buttons — rotate Digital Crown to select, tap screen to trigger)
+            // Bottom Crown-Only Action Bar + Auto-OK Progress Bar
             if viewModel.petState.isHibernating {
-                Text("⚡ TAPNIJ EKRAN ABY REANIMOWAĆ")
+                Text("⚡ DOTKNIJ ABY REANIMOWAĆ")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundColor(.purple)
                     .padding(.bottom, 4)
@@ -172,9 +260,23 @@ struct WatchMainView: View {
                         }
                     }
 
-                    Text("👑 \(selectedAction.titlePL.uppercased()) • TAP = OK")
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundColor(Color(red: 0.24, green: 0.93, blue: 0.60))
+                    if viewModel.aiConfig.crownAutoConfirm && selectedAction != .pet {
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Color.gray.opacity(0.3))
+                                .frame(width: min(width - 28, 120), height: 4)
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Color(red: 0.24, green: 0.93, blue: 0.60))
+                                .frame(width: max(2, CGFloat(dwellProgress) * min(width - 28, 120)), height: 4)
+                        }
+                        Text("👑 \(selectedAction.titlePL.uppercased()) (AUTO-OK)")
+                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color(red: 0.24, green: 0.93, blue: 0.60))
+                    } else {
+                        Text(selectedAction == .pet ? "🐾 DOTKNIJ STWORKA • 👑 MENU" : "👑 \(selectedAction.titlePL.uppercased()) • TAP")
+                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color(red: 0.24, green: 0.93, blue: 0.60))
+                    }
                 }
                 .padding(.bottom, 4)
             }

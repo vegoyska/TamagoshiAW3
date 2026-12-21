@@ -151,5 +151,25 @@ final class TamagoshiCoreTests: XCTestCase {
         XCTAssertEqual(decoded.trimmedGrokKey, "XAI_KEY_456")
         XCTAssertEqual(decoded.networkMode, .directWiFi)
         XCTAssertEqual(decoded.orientationMode, .landscapeRight)
+        XCTAssertTrue(decoded.crownAutoConfirm)
+
+        // Gemini URL normalizer prevents HTTP 404 from mismatched baseURL or "models/" prefix
+        let brokenGemini = AIConfig(
+            activePreset: .gemini,
+            provider: .gemini,
+            geminiAPIKey: "GEM_KEY_123",
+            baseURL: "https://api.x.ai/v1",
+            model: "models/gemini-2.5-flash"
+        )
+        let fixedReq = try TamagoshiAIClient.buildURLRequest(
+            config: brokenGemini,
+            petState: PetState(),
+            history: [],
+            userMessage: "Test"
+        )
+        XCTAssertEqual(
+            fixedReq.url?.absoluteString,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        )
     }
 }

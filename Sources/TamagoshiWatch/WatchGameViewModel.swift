@@ -347,6 +347,12 @@ public final class WatchGameViewModel: ObservableObject {
         playHaptic("click")
     }
 
+    public func toggleCrownAutoConfirm() {
+        aiConfig.crownAutoConfirm.toggle()
+        PetPersistence.saveConfig(aiConfig)
+        playHaptic("click")
+    }
+
     public func speakLastReply() {
         SpeechHelper.shared.speak(speechBubble, enabled: true)
     }

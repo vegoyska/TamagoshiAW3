@@ -17,6 +17,21 @@ struct HostContentView: View {
         return syncManager.syncedPetState ?? PetState(stage: .teen)
     }
 
+    private var suggestedModels: [String] {
+        switch config.activePreset {
+        case .gemini:
+            return ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+        case .grok:
+            return ["grok-3-mini", "grok-3-fast", "grok-2-latest"]
+        case .deepseek:
+            return ["deepseek-chat", "deepseek-reasoner"]
+        case .openai:
+            return ["gpt-4o-mini", "gpt-4.1-mini"]
+        case .localLAN:
+            return ["llama3.2", "qwen2.5:3b", "gemma3:4b"]
+        }
+    }
+
     var body: some View {
         NavigationView {
             Form {
@@ -176,6 +191,25 @@ struct HostContentView: View {
                     TextField("Aktywny model (np. gemini-2.5-flash / grok-3-mini)", text: $config.model)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(suggestedModels, id: \.self) { m in
+                                Button(action: {
+                                    config.model = m
+                                    persistConfig()
+                                }) {
+                                    Text(m)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(config.model == m ? Color.green.opacity(0.35) : Color.gray.opacity(0.15))
+                                        .cornerRadius(6)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                    }
                 }
 
                 Section(header: Text("3. Praca bez Telefonu (Lokalne Wi-Fi)")) {
@@ -194,6 +228,8 @@ struct HostContentView: View {
                             Text(mode.labelPL).tag(mode)
                         }
                     }
+
+                    Toggle("Zatwierdzanie akcji samą koronką (Auto-OK 1,2 s)", isOn: $config.crownAutoConfirm)
 
                     Toggle("Głos zwierzaka (TTS pl-PL)", isOn: $config.ttsEnabled)
                 }
