@@ -203,44 +203,31 @@ public enum TamagoshiAIClient {
         return s
     }
 
-    /// Queries `/v1beta/models` to auto-discover a live `generateContent` model for the user's API key if static slugs 404.
-    public static func discoverLiveGeminiModel(
-        apiKey: String,
-        session: URLSession
-    ) async -> String? {
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else {
-            return nil
-        }
-        var req = URLRequest(url: url, timeoutInterval: 10.0)
-        req.httpMethod = "GET"
-        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-        guard let (data, resp) = try? await session.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
+    private static func alternateGeminiModels(apiKey: String, excluding attempted: [String], session: URLSession) async -> [String] {
+        let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000")!
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = root["models"] as? [[String: Any]] else {
-            return nil
-        }
-        var validSlugs: [String] = []
-        for m in models {
-            guard let name = m["name"] as? String else { continue }
-            let methods = (m["supportedGenerationMethods"] as? [String]) ?? []
-            guard methods.contains("generateContent") else { continue }
+              let models = root["models"] as? [[String: Any]] else { return [] }
+
+        let specialized = ["image", "tts", "robot", "embedding", "live", "audio", "computer-use", "deep-research"]
+        var choices: [String] = []
+        for model in models {
+            guard let methods = model["supportedGenerationMethods"] as? [String],
+                  methods.contains("generateContent"),
+                  let name = model["name"] as? String, name.hasPrefix("models/gemini-") else { continue }
             let slug = normalizeGeminiModelSlug(name)
-            let lower = slug.lowercased()
-            // Exclude TTS-only, image-only, embedding, or robotics models
-            if lower.contains("tts") || lower.contains("image") || lower.contains("embed") || lower.contains("aqa") || lower.contains("veo") || lower.contains("imagen") {
-                continue
-            }
-            validSlugs.append(slug)
+            guard !attempted.contains(slug), !choices.contains(slug),
+                  !specialized.contains(where: { slug.contains($0) }) else { continue }
+            choices.append(slug)
         }
-        if let flash25 = validSlugs.first(where: { $0.contains("2.5-flash") && !$0.contains("lite") }) {
-            return flash25
+        let ranked = choices.sorted { left, right in
+            if left.contains("flash") != right.contains("flash") { return left.contains("flash") }
+            return left.localizedStandardCompare(right) == .orderedDescending
         }
-        if let anyFlash = validSlugs.first(where: { $0.contains("flash") }) {
-            return anyFlash
-        }
-        return validSlugs.first
+        return Array(ranked.prefix(3))
     }
 
     public static func buildURLRequest(
@@ -486,20 +473,7 @@ public enum TamagoshiAIClient {
 
         var candidateModels: [String]
         if effectiveProvider == .gemini {
-            let defaults = [
-                "gemini-2.5-flash",
-                "gemini-flash-latest",
-                "gemini-2.5-flash-lite",
-                "gemini-3-flash-preview",
-                "gemini-2.0-flash"
-            ]
-            let primary = normalizeGeminiModelSlug(config.model)
-            var list: [String] = []
-            if !primary.isEmpty { list.append(primary) }
-            for m in defaults where !list.contains(m) {
-                list.append(m)
-            }
-            candidateModels = list
+            candidateModels = [normalizeGeminiModelSlug(config.model)]
         } else if config.activePreset == .grok || cleanedKey.hasPrefix("xai-") {
             let defaults = ["grok-3-mini", "grok-3-fast", "grok-3", "grok-2-latest"]
             let primary = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -552,10 +526,8 @@ public enum TamagoshiAIClient {
                 if case .httpError(let code, _) = err, code == 404 {
                     if idx == candidateModels.count && effectiveProvider == .gemini && !didRunDiscovery {
                         didRunDiscovery = true
-                        if let discovered = await discoverLiveGeminiModel(apiKey: cleanedKey, session: session),
-                           !candidateModels.contains(discovered) {
-                            candidateModels.append(discovered)
-                        }
+                        let alternatives = await alternateGeminiModels(apiKey: cleanedKey, excluding: candidateModels, session: session)
+                        candidateModels.append(contentsOf: alternatives)
                     }
                     continue
                 }
@@ -658,7 +630,8 @@ public enum TamagoshiAIClient {
             )
         }
 
-        var candidates = [normalizeGeminiModelSlug(config.geminiModel)]
+        let preferredModel = config.activePreset == .gemini ? config.model : config.geminiModel
+        var candidates = [normalizeGeminiModelSlug(preferredModel)]
         var lastError: AIClientError = .networkFailure("brak sieci")
         var idx = 0
         var didDiscover = false
@@ -692,10 +665,8 @@ public enum TamagoshiAIClient {
                 if case .httpError(let code, _) = err, code == 404 {
                     if idx == candidates.count && !didDiscover {
                         didDiscover = true
-                        if let live = await discoverLiveGeminiModel(apiKey: geminiKey, session: session),
-                           !candidates.contains(live) {
-                            candidates.append(live)
-                        }
+                        let alternatives = await alternateGeminiModels(apiKey: geminiKey, excluding: candidates, session: session)
+                        candidates.append(contentsOf: alternatives)
                     }
                     continue
                 }

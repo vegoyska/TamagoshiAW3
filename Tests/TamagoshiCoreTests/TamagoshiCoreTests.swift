@@ -342,3 +342,46 @@ final class TamagoshiCoreTests: XCTestCase {
         XCTAssertNil(balloonGame.popBalloon(id: lateID))
     }
 }
+
+
+private final class GeminiModelStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let status: Int
+        let body: String
+        switch url.path {
+        case "/v1beta/models":
+            status = 200
+            body = #"{"models":[{"name":"models/gemini-flash-9","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-flash-8","supportedGenerationMethods":["generateContent"]}]}"#
+        case "/v1beta/models/gemini-flash-8:generateContent":
+            status = 200
+            body = #"{"candidates":[{"content":{"parts":[{"text":"Tak!"}]}}]}"#
+        default:
+            status = 404
+            body = "{}"
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+final class GeminiRecoveryTests: XCTestCase {
+    func testTextAndVoiceRecoverWhenFirstListedModelAlsoReturns404() async {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [GeminiModelStub.self]
+        let session = URLSession(configuration: settings)
+        defer { session.invalidateAndCancel() }
+        let config = AIConfig(provider: .gemini, apiKey: "test", model: "gemini-retired")
+        let text = await TamagoshiAIClient.sendChat(config: config, petState: PetState(), history: [], userMessage: "Hej", session: session)
+        let voice = await TamagoshiAIClient.sendAudioChat(config: config, petState: PetState(), audioData: Data([1]), session: session)
+        XCTAssertTrue(text.isFromAI)
+        XCTAssertTrue(voice.isFromAI)
+    }
+}

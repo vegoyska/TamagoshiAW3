@@ -1018,7 +1018,7 @@ public final class WatchGameViewModel: ObservableObject {
             return
         }
 
-        if petState.isHibernating {
+        if petState.isHibernating && action != .miniGame {
             applyPetAction(.revive)
             return
         }
@@ -1033,16 +1033,8 @@ public final class WatchGameViewModel: ObservableObject {
         case .chat:
             startInPlaceVoiceQuestion()
         case .miniGame:
-            if petState.isSleeping {
-                playHaptic("failure")
-                SpeechHelper.shared.speak("Jeszcze chwilkę śpię!", enabled: aiConfig.ttsEnabled)
-            } else if petState.energy < 15.0 {
-                playHaptic("failure")
-                SpeechHelper.shared.speak("Jestem śpiący, połóż mnie spać!", enabled: aiConfig.ttsEnabled)
-            } else {
-                playHaptic("click")
-                showMiniGameSheet = true
-            }
+            playHaptic("click")
+            showMiniGameSheet = true
         case .clean:
             cleanPoopAndBubbleWash()
         case .settings:

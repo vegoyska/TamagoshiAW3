@@ -514,42 +514,29 @@ struct WatchMainView: View {
 
     @ViewBuilder
     private func bottomIconBar(width: CGFloat) -> some View {
+        let actions = WatchCarouselAction.allCases
+        let first = min(max(0, selectedAction.rawValue - 1), actions.count - 3)
         HStack(spacing: 0) {
-            ForEach(WatchCarouselAction.allCases) { item in
-                let active = (item == selectedAction)
-                let needsCleanGlow = (item == .clean && viewModel.petState.poopCount > 0)
-                ZStack {
-                    if active {
-                        Circle()
-                            .fill(Color(red: 1.0, green: 0.54, blue: 0.78).opacity(0.36))
-                            .frame(width: 26, height: 26)
-                        Circle()
-                            .stroke(
-                                item != .pet ? Color(red: 1.0, green: 0.88, blue: 0.42) : Color.white.opacity(0.35),
-                                lineWidth: item != .pet ? 2.0 : 1.2
-                            )
-                            .frame(width: 26, height: 26)
-                    } else if needsCleanGlow {
-                        Circle()
-                            .fill(Color(red: 0.42, green: 0.90, blue: 1.0).opacity(viewModel.breathPhase ? 0.42 : 0.16))
-                            .frame(width: 21, height: 21)
-                    }
-
-                    KawaiiIconView(kawaiiIconKind(for: item), size: active ? 19 : 14)
-                        .opacity(active || needsCleanGlow ? 1.0 : 0.78)
-                }
-                .frame(width: (width - 4) / CGFloat(actionCount), height: 36)
-                .contentShape(Rectangle())
-                .onTapGesture {
+            ForEach(Array(actions[first..<(first + 3)])) { item in
+                Button {
                     cancelPendingTaps()
-                    guard item == selectedAction else {
-                        selectDockAction(item)
-                        return
-                    }
-                    selectDockAction(.pet)
+                    selectDockAction(item)
                     viewModel.triggerCarouselAction(item)
+                } label: {
+                    ZStack {
+                        if item == selectedAction {
+                            Circle()
+                                .fill(Color.pink.opacity(0.35))
+                                .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
+                                .frame(width: 28, height: 28)
+                        }
+                        KawaiiIconView(kawaiiIconKind(for: item), size: item == selectedAction ? 21 : 16)
+                    }
+                    .frame(width: (width - 4) / 3, height: 44)
+                    .contentShape(Rectangle())
                 }
-                .animation(.spring(response: 0.24, dampingFraction: 0.68), value: active)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(item.titlePL))
             }
         }
         .padding(.horizontal, 2)
