@@ -417,7 +417,7 @@ public enum TamagoshiAIClient {
             throw AIClientError.notConfigured
         }
         guard !audioData.isEmpty else {
-            throw AIClientError.invalidResponse("Puste nagranie audio")
+            throw AIClientError.emptyResponse
         }
 
         var cleanModel = (modelOverride ?? config.geminiModel).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -445,16 +445,15 @@ public enum TamagoshiAIClient {
                 ]
             ]
         ]
+        let userContent: [String: Any] = [
+            "role": "user",
+            "parts": parts
+        ]
         let payload: [String: Any] = [
             "system_instruction": [
                 "parts": [["text": systemPrompt]]
             ],
-            "contents": [
-                [
-                    "role": "user",
-                    "parts": parts
-                ]
-            ],
+            "contents": [userContent],
             "generationConfig": [
                 "maxOutputTokens": maxOutputTokens,
                 "temperature": 0.85
