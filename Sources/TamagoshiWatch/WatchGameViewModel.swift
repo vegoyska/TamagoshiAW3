@@ -46,6 +46,41 @@ public enum FloatingEffectKind: Equatable {
     case stars
 }
 
+/// Keeps Tamagoshi active in the foreground on Apple Watch Series 3 (watchOS 8)
+/// so the watch stays on the pet instead of dropping back to the clock face.
+private final class WatchKeepAwakeManager: NSObject, WKExtendedRuntimeSessionDelegate {
+    static let shared = WatchKeepAwakeManager()
+    private var session: WKExtendedRuntimeSession?
+
+    func ensureActive() {
+        if let existing = session, existing.state == .running || existing.state == .scheduled {
+            return
+        }
+        let newSession = WKExtendedRuntimeSession()
+        newSession.delegate = self
+        newSession.start()
+        session = newSession
+    }
+
+    func extendedRuntimeSessionDidStart(_ extendedRuntimeSession: WKExtendedRuntimeSession) {
+        // Active foreground keep-awake session running
+    }
+
+    func extendedRuntimeSessionWillExpire(_ extendedRuntimeSession: WKExtendedRuntimeSession) {
+        // Renew cleanly on next interaction
+    }
+
+    func extendedRuntimeSession(
+        _ extendedRuntimeSession: WKExtendedRuntimeSession,
+        didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason,
+        error: Error?
+    ) {
+        if session === extendedRuntimeSession {
+            session = nil
+        }
+    }
+}
+
 @MainActor
 public final class WatchGameViewModel: ObservableObject {
     @Published public var petState: PetState
@@ -75,6 +110,8 @@ public final class WatchGameViewModel: ObservableObject {
 
     public init() {
         var loadedState = PetPersistence.loadState()
+        // Never wake up stuck in auto-sleep; only explicit double-tap sleeps the pet!
+        loadedState.isSleeping = false
         TamagoshiEngine.advanceTime(state: &loadedState, now: Date())
         PetPersistence.saveState(loadedState)
         self.petState = loadedState
@@ -82,7 +119,7 @@ public final class WatchGameViewModel: ObservableObject {
         let loadedConfig = PetPersistence.loadConfig()
         self.aiConfig = loadedConfig
         self.aiStatus = Self.statusFromConfig(loadedConfig)
-        self.visualAnimation = loadedState.isSleeping ? .sleeping : .idle
+        self.visualAnimation = .idle
 
         syncManager.onConfigReceived = { [weak self] newConfig in
             Task { @MainActor in
@@ -92,6 +129,19 @@ public final class WatchGameViewModel: ObservableObject {
         syncManager.activate()
         syncManager.requestConfigFromPhone(completion: nil)
         syncManager.pushPetStateToPhone(loadedState)
+        ensureStayAwakeSession()
+    }
+
+    public func ensureStayAwakeSession() {
+        WatchKeepAwakeManager.shared.ensureActive()
+    }
+
+    private func primaryVoiceEffect(forHug: Bool = false) -> KawaiiSoundEffect {
+        switch aiConfig.petSpecies {
+        case .kitty:  return forHug ? .kittyPurr : .kittyMeow
+        case .bunny:  return .bunnyChirp
+        case .turtle: return .turtleBoop
+        }
     }
 
     private static func statusFromConfig(_ config: AIConfig) -> AIServiceStatus {
@@ -248,24 +298,48 @@ public final class WatchGameViewModel: ObservableObject {
                 triggerVisualReaction(.knocking, effect: .knock, ticks: 6, scale: 1.28)
                 playHaptic("notification")
                 if aiConfig.ttsEnabled {
-                    let knockPhrases = [
-                        "Puk, puk! Pobawisz się ze mną?",
-                        "Puk, puk! Jestem tutaj!",
-                        "Hej! Przytulisz mnie?"
-                    ]
-                    SpeechHelper.shared.speak(knockPhrases.randomElement() ?? "Puk, puk!", enabled: true)
+                    let knockPhrases: [String]
+                    switch aiConfig.petSpecies {
+                    case .kitty:
+                        knockPhrases = [
+                            "Puk, puk! Miau, pobawisz się z Kicią?",
+                            "Miau! Jestem tutaj, pogłaszcz mnie!",
+                            "Puk, puk! Przytulisz Kicię?"
+                        ]
+                    case .turtle:
+                        knockPhrases = [
+                            "Puk, puk! Tuptuś chce się bawić!",
+                            "Hej! Jestem tutaj!",
+                            "Puk, puk! Przytulisz żółwika?"
+                        ]
+                    case .bunny:
+                        knockPhrases = [
+                            "Puk, puk! Pobawisz się ze mną?",
+                            "Puk, puk! Jestem tutaj!",
+                            "Hej! Przytulisz króliczka?"
+                        ]
+                    }
+                    SpeechHelper.shared.playEffectAndSpeak(
+                        .glassKnock,
+                        text: knockPhrases.randomElement() ?? "Puk, puk!",
+                        enabled: true,
+                        delaySeconds: 0.34
+                    )
                 }
             } else {
                 // Send flying hearts to the 6-year-old!
                 triggerVisualReaction(.sendingHearts, effect: .hearts, ticks: 6, scale: 1.16)
                 playHaptic("success")
                 if aiConfig.ttsEnabled {
-                    let heartPhrases = [
-                        "Wysyłam Ci serduszko!",
-                        "Bardzo Cię lubię!",
-                        "Buziak i serduszka dla Ciebie!"
-                    ]
-                    SpeechHelper.shared.speak(heartPhrases.randomElement() ?? "Wysyłam serduszko!", enabled: true)
+                    let heartPhrases = aiConfig.petSpecies == .kitty
+                        ? ["Miau! Wysyłam Ci serduszko!", "Mrrr, bardzo Cię lubię!", "Buziak od Kici!"]
+                        : ["Wysyłam Ci serduszko!", "Bardzo Cię lubię!", "Buziak i serduszka dla Ciebie!"]
+                    SpeechHelper.shared.playEffectAndSpeak(
+                        primaryVoiceEffect(forHug: false),
+                        text: heartPhrases.randomElement() ?? "Wysyłam serduszko!",
+                        enabled: true,
+                        delaySeconds: 0.40
+                    )
                 }
             }
         }
@@ -355,11 +429,12 @@ public final class WatchGameViewModel: ObservableObject {
             animTicksRemaining = 0
             petScale = 1.0
             playHaptic("notification")
-            SpeechHelper.shared.speak("Dobranoc, słodkich snów!", enabled: aiConfig.ttsEnabled)
+            SpeechHelper.shared.playEffectAndSpeak(.lullaby, text: "Dobranoc, słodkich snów!", enabled: aiConfig.ttsEnabled, delaySeconds: 0.52)
         } else {
             triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 6, scale: 1.18)
             playHaptic("directionUp")
-            SpeechHelper.shared.speak("Dzień dobry! Już nie śpię!", enabled: aiConfig.ttsEnabled)
+            let wakeLine = aiConfig.petSpecies == .kitty ? "Miau! Dzień dobry, już nie śpię!" : "Dzień dobry! Już nie śpię!"
+            SpeechHelper.shared.playEffectAndSpeak(.wakeChime, text: wakeLine, enabled: aiConfig.ttsEnabled, delaySeconds: 0.48)
         }
     }
 
@@ -429,8 +504,20 @@ public final class WatchGameViewModel: ObservableObject {
 
         speechBubble = outcome.reactionTextPL
         playHaptic(outcome.hapticKind)
-        // Speak every cute interaction aloud so a 6-year-old doesn't need to read text!
-        SpeechHelper.shared.speak(outcome.reactionTextPL, enabled: aiConfig.ttsEnabled)
+
+        // Pair realistic cute animal/cartoon sound effect with warm natural Polish voice!
+        let fx: KawaiiSoundEffect
+        switch action {
+        case .feed:            fx = .munch
+        case .clean:           fx = .bubbles
+        case .hug:             fx = primaryVoiceEffect(forHug: true)
+        case .pet:             fx = primaryVoiceEffect(forHug: false)
+        case .revive:          fx = .wakeChime
+        case .miniGameScore:   fx = .wakeChime
+        case .play:            fx = primaryVoiceEffect(forHug: false)
+        case .toggleSleep:     fx = updated.isSleeping ? .lullaby : .wakeChime
+        }
+        SpeechHelper.shared.playEffectAndSpeak(fx, text: outcome.reactionTextPL, enabled: aiConfig.ttsEnabled, delaySeconds: 0.40)
     }
 
     public func sendUserMessage(_ rawText: String) {
@@ -579,7 +666,7 @@ public final class WatchGameViewModel: ObservableObject {
         case .turtle: greeting = "Cześć! Jestem żółwik Tuptuś!"
         case .kitty: greeting = "Miau! Cześć, jestem Kicia Kocia!"
         }
-        SpeechHelper.shared.speak(greeting, enabled: aiConfig.ttsEnabled)
+        SpeechHelper.shared.playEffectAndSpeak(primaryVoiceEffect(forHug: false), text: greeting, enabled: aiConfig.ttsEnabled, delaySeconds: 0.42)
     }
 
     public func speakLastReply() {

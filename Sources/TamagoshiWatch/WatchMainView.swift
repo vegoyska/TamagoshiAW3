@@ -64,9 +64,26 @@ struct WatchMainView: View {
             let contentH = orient.isLandscape ? geo.size.width : geo.size.height
 
             ZStack {
-                // Warm deep plum OLED background — exact match to the kawaii bunny visualization!
-                Color(red: 0.22, green: 0.11, blue: 0.19)
+                // Pure OLED black base so screen edges vanish seamlessly into the watch glass bezel!
+                Color.black
                     .edgesIgnoringSafeArea(.all)
+
+                // Soft glowing warm-plum radial aura behind the pet, melting cleanly to #000000 black
+                RadialGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: Color(red: 0.31, green: 0.13, blue: 0.25), location: 0.0),
+                        .init(color: Color(red: 0.21, green: 0.09, blue: 0.17), location: 0.42),
+                        .init(color: Color(red: 0.08, green: 0.03, blue: 0.07), location: 0.72),
+                        .init(color: Color.black, location: 0.96)
+                    ]),
+                    center: UnitPoint(x: 0.5, y: 0.47),
+                    startRadius: 8,
+                    endRadius: max(geo.size.width, geo.size.height) * 0.54
+                )
+                .edgesIgnoringSafeArea(.all)
+
+                // 4-edge OLED black feather vignette guarantees zero visible rectangular border
+                oledEdgeFeatherOverlay
 
                 kawaiiRoomBody(width: contentW, height: contentH)
                     .frame(width: contentW, height: contentH)
@@ -105,16 +122,14 @@ struct WatchMainView: View {
         )
         .onAppear {
             WatchStatusBarHider.hideSystemClock()
+            viewModel.ensureStayAwakeSession()
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
                 WatchStatusBarHider.hideSystemClock()
-            } else {
-                // Screen dimmed / went inactive -> pet gently falls asleep until woken by double-tap!
-                if !anySheetPresented {
-                    viewModel.enterSleepOnScreenDim()
-                }
+                viewModel.ensureStayAwakeSession()
             }
+            // NEVER auto-sleep the pet on screen dim! Only explicit double-tap puts the pet to sleep.
         }
         .onChange(of: selectedAction) { newAction in
             lastDwellAction = newAction
@@ -175,6 +190,28 @@ struct WatchMainView: View {
             lastDwellAction = .pet
             viewModel.triggerCarouselAction(current)
         }
+    }
+
+    @ViewBuilder
+    private var oledEdgeFeatherOverlay: some View {
+        ZStack {
+            VStack {
+                LinearGradient(gradient: Gradient(colors: [.black, .clear]), startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+                Spacer()
+                LinearGradient(gradient: Gradient(colors: [.clear, .black]), startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+            }
+            HStack {
+                LinearGradient(gradient: Gradient(colors: [.black, .clear]), startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 16)
+                Spacer()
+                LinearGradient(gradient: Gradient(colors: [.clear, .black]), startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 16)
+            }
+        }
+        .edgesIgnoringSafeArea(.all)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder

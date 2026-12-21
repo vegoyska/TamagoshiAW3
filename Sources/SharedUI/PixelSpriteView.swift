@@ -129,6 +129,20 @@ public enum KawaiiArtworkRenderer {
     private static let colSweater     = rgba(255, 152, 198, 1.0)
     private static let colSweaterShd  = rgba(242, 114, 170, 1.0)
     private static let colWhisker     = rgba(242, 206, 224, 1.0)
+    // Vibrant Pastel Rainbow Icon Palette (distinct colors for 6-year-old!)
+    private static let colIconHeart     = rgba(255, 86, 134, 1.0)
+    private static let colIconHeartHi   = rgba(255, 194, 214, 1.0)
+    private static let colIconApple     = rgba(255, 76, 94, 1.0)
+    private static let colIconAppleHi   = rgba(255, 178, 186, 1.0)
+    private static let colIconLeaf      = rgba(92, 224, 126, 1.0)
+    private static let colIconStem      = rgba(154, 102, 68, 1.0)
+    private static let colIconStar      = rgba(255, 212, 68, 1.0)
+    private static let colIconStarHi    = rgba(255, 246, 186, 1.0)
+    private static let colIconMic       = rgba(180, 130, 255, 1.0)
+    private static let colIconMicHi     = rgba(230, 208, 255, 1.0)
+    private static let colIconBubble    = rgba(108, 224, 255, 1.0)
+    private static let colIconBubbleFil = rgba(108, 224, 255, 0.34)
+    private static let colIconGear      = rgba(158, 194, 214, 1.0)
 
     private static func makeCanvas(pxSize: Int) -> CGContext? {
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -815,37 +829,49 @@ public enum KawaiiArtworkRenderer {
         guard let ctx = makeCanvas(pxSize: iconPx) else { return nil }
 
         switch kind {
-        case .heart, .miniHeart:
+        case .heart:
+            drawHeart(ctx, cx: 50, cy: 52, radius: 37, fill: colIconHeart, shine: false)
+            drawEllipse(ctx, cx: 37, cy: 43, rx: 7, ry: 5, fill: colIconHeartHi)
+
+        case .miniHeart:
             drawHeart(ctx, cx: 50, cy: 52, radius: 36, fill: colHeartPink, shine: true)
 
         case .apple:
-            drawEllipse(ctx, cx: 42, cy: 58, rx: 24, ry: 27, fill: colHeartPink)
-            drawEllipse(ctx, cx: 58, cy: 58, rx: 24, ry: 27, fill: colHeartPink)
-            drawEllipse(ctx, cx: 38, cy: 48, rx: 7, ry: 10, fill: colHeartLite)
-            drawRotatedEllipse(ctx, cx: 57, cy: 25, rx: 13, ry: 6.5, angleDeg: -32, fill: colLeafMint)
+            // Juicy cherry-red apple + mint-green leaf + tiny brown stem
+            ctx.setStrokeColor(colIconStem)
+            ctx.setLineWidth(6.0)
+            ctx.move(to: CGPoint(x: 50, y: 36))
+            ctx.addLine(to: CGPoint(x: 47, y: 20))
+            ctx.strokePath()
+            drawEllipse(ctx, cx: 41, cy: 60, rx: 24, ry: 26, fill: colIconApple)
+            drawEllipse(ctx, cx: 59, cy: 60, rx: 24, ry: 26, fill: colIconApple)
+            drawEllipse(ctx, cx: 36, cy: 50, rx: 7, ry: 10, fill: colIconAppleHi)
+            drawRotatedEllipse(ctx, cx: 60, cy: 25, rx: 14, ry: 7.0, angleDeg: -30, fill: colIconLeaf)
 
         case .star:
+            // Bright sunny golden star
             let path = CGMutablePath()
             for i in 0..<10 {
                 let ang = (-90.0 + Double(i) * 36.0) * Double.pi / 180.0
-                let rad: Double = (i % 2 == 0) ? 38.0 : 17.0
+                let rad: Double = (i % 2 == 0) ? 39.0 : 18.0
                 let pt = CGPoint(x: CGFloat(50.0 + rad * cos(ang)), y: CGFloat(52.0 + rad * sin(ang)))
                 if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
             }
             path.closeSubpath()
             ctx.addPath(path)
-            ctx.setFillColor(colHeartPink)
+            ctx.setFillColor(colIconStar)
             ctx.fillPath()
-            drawEllipse(ctx, cx: 46, cy: 44, rx: 7, ry: 7, fill: colHeartLite)
+            drawEllipse(ctx, cx: 45, cy: 44, rx: 7, ry: 7, fill: colIconStarHi)
 
         case .mic:
+            // Pastel lavender-violet voice microphone
             let pill = CGPath(roundedRect: CGRect(x: 34, y: 14, width: 32, height: 46), cornerWidth: 16, cornerHeight: 16, transform: nil)
             ctx.addPath(pill)
-            ctx.setFillColor(colHeartPink)
+            ctx.setFillColor(colIconMic)
             ctx.fillPath()
-            drawEllipse(ctx, cx: 44, cy: 30, rx: 5, ry: 8, fill: colHeartLite)
-            drawArc(ctx, cx: 50, cy: 49, rx: 28, ry: 23, startDeg: 10, endDeg: 170, stroke: colHeartPink, lineWidth: 6.5)
-            ctx.setStrokeColor(colHeartPink)
+            drawEllipse(ctx, cx: 44, cy: 30, rx: 5, ry: 8, fill: colIconMicHi)
+            drawArc(ctx, cx: 50, cy: 49, rx: 28, ry: 23, startDeg: 10, endDeg: 170, stroke: colIconMic, lineWidth: 6.5)
+            ctx.setStrokeColor(colIconMic)
             ctx.setLineWidth(6.5)
             ctx.move(to: CGPoint(x: 50, y: 72))
             ctx.addLine(to: CGPoint(x: 50, y: 86))
@@ -854,17 +880,22 @@ public enum KawaiiArtworkRenderer {
             ctx.strokePath()
 
         case .bubble:
-            drawEllipse(ctx, cx: 46, cy: 54, rx: 28, ry: 28, fill: colBubbleFil, stroke: colHeartPink, lineWidth: 6.5)
+            // Sparkling aqua sky-blue soap bubbles
+            drawEllipse(ctx, cx: 46, cy: 54, rx: 28, ry: 28, fill: colIconBubbleFil, stroke: colIconBubble, lineWidth: 6.5)
             drawEllipse(ctx, cx: 36, cy: 44, rx: 7, ry: 5, fill: colWhite)
-            drawEllipse(ctx, cx: 74, cy: 30, rx: 12, ry: 12, fill: colBubbleFil, stroke: colHeartPink, lineWidth: 5.0)
+            drawEllipse(ctx, cx: 74, cy: 30, rx: 12, ry: 12, fill: colIconBubbleFil, stroke: colIconBubble, lineWidth: 5.0)
 
         case .gear:
+            // Soft cool silver-blue parent gear (subtle vs bright play icons)
             for i in 0..<8 {
                 let ang = Double(i) * 45.0 * Double.pi / 180.0
-                drawEllipse(ctx, cx: 50.0 + CGFloat(30.0 * cos(ang)), cy: 50.0 + CGFloat(30.0 * sin(ang)), rx: 9, ry: 9, fill: colHeartPink)
+                drawEllipse(ctx, cx: 50.0 + CGFloat(30.0 * cos(ang)), cy: 50.0 + CGFloat(30.0 * sin(ang)), rx: 9, ry: 9, fill: colIconGear)
             }
-            drawEllipse(ctx, cx: 50, cy: 50, rx: 28, ry: 28, fill: colHeartPink)
+            drawEllipse(ctx, cx: 50, cy: 50, rx: 28, ry: 28, fill: colIconGear)
+            ctx.saveGState()
+            ctx.setBlendMode(.clear)
             drawEllipse(ctx, cx: 50, cy: 50, rx: 12, ry: 12, fill: colPlumBg)
+            ctx.restoreGState()
 
         case .poop:
             drawEllipse(ctx, cx: 50, cy: 70, rx: 28, ry: 15, fill: colPoop, stroke: colOutline, lineWidth: 4.0)
