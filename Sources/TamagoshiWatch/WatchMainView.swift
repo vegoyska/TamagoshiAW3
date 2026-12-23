@@ -70,9 +70,6 @@ struct WatchMainView: View {
         return WatchCarouselAction(rawValue: idx) ?? .pet
     }
 
-    private var anySheetPresented: Bool {
-        return viewModel.showChatSheet || viewModel.showMiniGameSheet || viewModel.showSettingsSheet
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -150,27 +147,20 @@ struct WatchMainView: View {
             }
             WatchStatusBarHider.hideSystemClock()
         }
-        .sheet(isPresented: $viewModel.showChatSheet, onDismiss: {
+        .sheet(item: $viewModel.presentedSheet, onDismiss: {
             WatchStatusBarHider.hideSystemClock()
-        }) {
-            WatchChatView(viewModel: viewModel)
-        }
-        .sheet(isPresented: $viewModel.showMiniGameSheet, onDismiss: {
-            WatchStatusBarHider.hideSystemClock()
-        }) {
-            WatchMiniGameView(
-                species: viewModel.aiConfig.petSpecies,
-                orientationMode: viewModel.aiConfig.orientationMode,
-                ttsEnabled: viewModel.aiConfig.ttsEnabled,
-                onFinish: { score in
-                    viewModel.finishMiniGame(score: score)
-                }
-            )
-        }
-        .sheet(isPresented: $viewModel.showSettingsSheet, onDismiss: {
-            WatchStatusBarHider.hideSystemClock()
-        }) {
-            WatchSettingsView(viewModel: viewModel)
+        }) { screen in
+            switch screen {
+            case .miniGame:
+                WatchMiniGameView(
+                    species: viewModel.aiConfig.petSpecies,
+                    orientationMode: viewModel.aiConfig.orientationMode,
+                    ttsEnabled: viewModel.aiConfig.ttsEnabled,
+                    onFinish: viewModel.finishMiniGame
+                )
+            case .settings:
+                WatchSettingsView(viewModel: viewModel)
+            }
         }
     }
 

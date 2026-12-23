@@ -387,3 +387,78 @@ final class GeminiRecoveryTests: XCTestCase {
         XCTAssertEqual(voice.geminiModel, "gemini-revision-42")
     }
 }
+
+@MainActor
+private final class RecordingMenuTarget: WatchMenuTarget {
+    var events: [WatchCarouselAction] = []
+    func tapPet() { events.append(.pet) }
+    func startSpoonFeeding() { events.append(.feed) }
+    func openMiniGame() { events.append(.miniGame) }
+    func tellFairytaleStory() { events.append(.story) }
+    func startInPlaceVoiceQuestion() { events.append(.chat) }
+    func cleanPoopAndBubbleWash() { events.append(.clean) }
+    func openSettings() { events.append(.settings) }
+}
+
+final class MenuAndLifeTests: XCTestCase {
+    @MainActor
+    func testEveryIconDispatchesExactlyOnceInEachOrientation() async {
+        let icons: [WatchCarouselAction] = [.pet, .feed, .miniGame, .story, .chat, .clean, .settings]
+        XCTAssertEqual(icons, WatchCarouselAction.allCases)
+        for orientation in WatchOrientationMode.allCases {
+            let target = RecordingMenuTarget()
+            for (index, _) in icons.enumerated() {
+                let rotation = WatchCrownMapper.crownValue(forIndex: index, orientation: orientation, count: icons.count)
+                let selected = WatchCrownMapper.selectedIndex(crownValue: rotation, orientation: orientation, count: icons.count)
+                icons[selected].activate(on: target)
+            }
+            XCTAssertEqual(target.events, icons)
+        }
+    }
+
+    func testRestIsCreditedOnceBeforeWakeAndGameScore() {
+        let start = Date()
+        let wake = start.addingTimeInterval(15 * 60)
+        var pet = PetState(stage: .baby, energy: 0, isSleeping: true, lastUpdatedAt: start)
+        TamagoshiEngine.resumeAfterLaunch(state: &pet, now: wake)
+        XCTAssertEqual(pet.energy, 15, accuracy: 0.001)
+        XCTAssertFalse(pet.isSleeping)
+        TamagoshiEngine.prepareForMenuAction(.miniGame, state: &pet, now: wake)
+        XCTAssertEqual(pet.energy, 15, accuracy: 0.001)
+        let result = TamagoshiEngine.perform(.miniGameScore(2), state: &pet, now: wake)
+        XCTAssertTrue(result.didApply)
+        XCTAssertEqual(pet.energy, 10)
+        XCTAssertEqual(pet.xp, 6)
+        XCTAssertEqual(pet.stage, .baby)
+    }
+
+    func testEveryIconWhileSleepingOrHibernatingAcrossLifeStages() {
+        let now = Date()
+        for stage in PetStage.allCases {
+            for icon in WatchCarouselAction.allCases {
+                for hibernating in [false, true] {
+                    var pet = PetState(stage: stage, energy: 0, isSleeping: !hibernating,
+                                       isHibernating: hibernating, lastUpdatedAt: now)
+                    TamagoshiEngine.prepareForMenuAction(icon, state: &pet, now: now)
+                    XCTAssertEqual(pet.isHibernating, icon == .settings && hibernating)
+                    XCTAssertEqual(pet.isSleeping, icon == .settings && !hibernating)
+                    XCTAssertEqual(pet.stage, stage)
+                    XCTAssertEqual(pet.energy, hibernating && icon != .settings ? 60 : 0)
+                }
+            }
+        }
+    }
+
+    func testRepeatedSleepAndWakeCannotGenerateInstantEnergy() {
+        let now = Date()
+        var pet = PetState(stage: .baby, energy: 8, lastUpdatedAt: now)
+        for _ in 0..<4 {
+            _ = TamagoshiEngine.perform(.toggleSleep, state: &pet, now: now)
+        }
+        XCTAssertFalse(pet.isSleeping)
+        XCTAssertEqual(pet.energy, 8)
+        _ = TamagoshiEngine.perform(.toggleSleep, state: &pet, now: now)
+        TamagoshiEngine.resumeAfterLaunch(state: &pet, now: now.addingTimeInterval(8 * 3600))
+        XCTAssertEqual(pet.energy, 100)
+    }
+}

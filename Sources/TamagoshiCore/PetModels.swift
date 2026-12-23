@@ -583,3 +583,63 @@ public struct WatchMotionClassifier {
         return nil
     }
 }
+
+public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
+    case pet = 0
+    case feed = 1
+    case miniGame = 2
+    case story = 3
+    case chat = 4
+    case clean = 5
+    case settings = 6
+
+    public var id: Int { return rawValue }
+
+    public var icon: String {
+        switch self {
+        case .pet: return "💖"
+        case .feed: return "🍎"
+        case .miniGame: return "🎲"
+        case .story: return "📖"
+        case .chat: return "🎙️"
+        case .clean: return "🫧"
+        case .settings: return "⚙️"
+        }
+    }
+
+    public var titlePL: String {
+        switch self {
+        case .pet: return "Głaszcz"
+        case .feed: return "Karm"
+        case .miniGame: return "Gra"
+        case .story: return "Bajka"
+        case .chat: return "Zapytaj"
+        case .clean: return "Kąpiel"
+        case .settings: return "AI/Wi-Fi"
+        }
+    }
+
+    @MainActor
+    public func activate(on target: WatchMenuTarget) {
+        switch self {
+        case .pet: target.tapPet()
+        case .feed: target.startSpoonFeeding()
+        case .miniGame: target.openMiniGame()
+        case .story: target.tellFairytaleStory()
+        case .chat: target.startInPlaceVoiceQuestion()
+        case .clean: target.cleanPoopAndBubbleWash()
+        case .settings: target.openSettings()
+        }
+    }
+}
+
+@MainActor
+public protocol WatchMenuTarget: AnyObject {
+    func tapPet()
+    func startSpoonFeeding()
+    func openMiniGame()
+    func tellFairytaleStory()
+    func startInPlaceVoiceQuestion()
+    func cleanPoopAndBubbleWash()
+    func openSettings()
+}

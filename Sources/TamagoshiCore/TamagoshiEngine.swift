@@ -55,7 +55,7 @@ public enum TamagoshiEngine {
         let effectiveSleep = state.isSleeping
 
         if effectiveSleep {
-            state.energy = clamp(state.energy + 12.0 * hours)
+            state.energy = clamp(state.energy + 60.0 * hours)
             state.hunger = clamp(state.hunger - 2.5 * hours)
             state.happiness = clamp(state.happiness - 1.5 * hours)
             state.hygiene = clamp(state.hygiene - 1.0 * hours)
@@ -82,6 +82,20 @@ public enum TamagoshiEngine {
             state.isHibernating = true
             state.isSleeping = false
         }
+    }
+
+    public static func resumeAfterLaunch(state: inout PetState, now: Date = Date()) {
+        advanceTime(state: &state, now: now)
+        state.isSleeping = false
+    }
+
+    public static func prepareForMenuAction(_ action: WatchCarouselAction, state: inout PetState, now: Date = Date()) {
+        advanceTime(state: &state, now: now)
+        guard action != .settings else { return }
+        if state.isHibernating {
+            perform(.revive, state: &state, now: now)
+        }
+        state.isSleeping = false
     }
 
     @discardableResult
@@ -227,7 +241,7 @@ public enum TamagoshiEngine {
             let happyGain = Double(Swift.min(30, score * 2))
             let xpGain = Swift.min(40, score * 3)
             state.happiness = clamp(state.happiness + happyGain)
-            state.energy = clamp(state.energy - 10.0)
+            state.energy = clamp(state.energy - 5.0)
             state.hunger = clamp(state.hunger - 5.0)
             state.xp += xpGain
             outcomeText = score > 0
@@ -267,14 +281,15 @@ public enum TamagoshiEngine {
             target = .egg
         }
 
-        if target != previous {
-            if previous == .egg {
-                state.lastPoopCheckAt = now
-            }
-            state.stage = target
-            return target
+        // Older saves can have fewer XP than the threshold for their existing stage.
+        guard let current = PetStage.allCases.firstIndex(of: previous),
+              let next = PetStage.allCases.firstIndex(of: target), next > current else { return nil }
+
+        if previous == .egg {
+            state.lastPoopCheckAt = now
         }
-        return nil
+        state.stage = target
+        return target
     }
 }
 

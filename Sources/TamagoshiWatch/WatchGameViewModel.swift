@@ -4,40 +4,9 @@ import WatchKit
 import AVFoundation
 import CoreMotion
 
-public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
-    case pet = 0
-    case feed = 1
-    case miniGame = 2
-    case story = 3
-    case chat = 4
-    case clean = 5
-    case settings = 6
-
-    public var id: Int { return rawValue }
-
-    public var icon: String {
-        switch self {
-        case .pet: return "💖"
-        case .feed: return "🍎"
-        case .miniGame: return "🎲"
-        case .story: return "📖"
-        case .chat: return "🎙️"
-        case .clean: return "🫧"
-        case .settings: return "⚙️"
-        }
-    }
-
-    public var titlePL: String {
-        switch self {
-        case .pet: return "Głaszcz"
-        case .feed: return "Karm"
-        case .miniGame: return "Gra"
-        case .story: return "Bajka"
-        case .chat: return "Zapytaj"
-        case .clean: return "Kąpiel"
-        case .settings: return "AI/Wi-Fi"
-        }
-    }
+public enum WatchSheet: Int, Identifiable {
+    case miniGame, settings
+    public var id: Int { rawValue }
 }
 
 public enum VoiceInteractionPhase: Equatable {
@@ -333,7 +302,7 @@ private final class WatchBlowDetector {
 }
 
 @MainActor
-public final class WatchGameViewModel: ObservableObject {
+public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     @Published public var petState: PetState
     @Published public var aiConfig: AIConfig
     @Published public var aiStatus: AIServiceStatus = .unconfigured
@@ -341,9 +310,7 @@ public final class WatchGameViewModel: ObservableObject {
     @Published public var chatHistory: [ChatTurn] = []
     @Published public var isSendingAI: Bool = false
     @Published public var spriteFrame: Int = 0
-    @Published public var showChatSheet: Bool = false
-    @Published public var showMiniGameSheet: Bool = false
-    @Published public var showSettingsSheet: Bool = false
+    @Published public var presentedSheet: WatchSheet?
 
     // Cute live animation states for 6-year-old interaction (no text needed!)
     @Published public var visualAnimation: PetVisualAnimation = .idle
@@ -401,9 +368,7 @@ public final class WatchGameViewModel: ObservableObject {
 
     public init() {
         var loadedState = PetPersistence.loadState()
-        // Never wake up stuck in auto-sleep; only explicit double-tap sleeps the pet!
-        loadedState.isSleeping = false
-        TamagoshiEngine.advanceTime(state: &loadedState, now: Date())
+        TamagoshiEngine.resumeAfterLaunch(state: &loadedState)
         PetPersistence.saveState(loadedState)
         self.petState = loadedState
 
@@ -492,7 +457,7 @@ public final class WatchGameViewModel: ObservableObject {
     }
 
     private func handleMotionSample(gx: Double, gy: Double, ax: Double, ay: Double, az: Double) {
-        guard !showChatSheet, !showMiniGameSheet, !showSettingsSheet,
+        guard presentedSheet == nil,
               voicePhase == .idle, !isFeedingMode,
               !petState.isHibernating else {
             tiltOffsetX = 0.0
@@ -549,7 +514,7 @@ public final class WatchGameViewModel: ObservableObject {
             )
 
         case .gentleRock:
-            guard !petState.isSleeping, petState.stage != .egg else { return }
+            guard !petState.isSleeping, petState.energy < 40, petState.stage != .egg else { return }
             var updated = petState
             updated.isSleeping = true
             petState = updated
@@ -788,7 +753,7 @@ public final class WatchGameViewModel: ObservableObject {
         }
 
         // Every ~15 seconds (24 ticks * 0.65s) of idle, ask the child for an interactive touch (ear/nose/tummy), knock, or send hearts!
-        if voicePhase == .idle && !petState.isHibernating && !showChatSheet && !showMiniGameSheet && !showSettingsSheet && idleTicksSinceInteraction >= 24 {
+        if voicePhase == .idle && !petState.isHibernating && presentedSheet == nil && idleTicksSinceInteraction >= 24 {
             idleTicksSinceInteraction = 0
             petOffsetX = 0.0
             let promptSlot = nextIdlePromptIndex % 6
@@ -1012,34 +977,31 @@ public final class WatchGameViewModel: ObservableObject {
             cancelSpoonFeeding()
         }
         idleTicksSinceInteraction = 0
-        if action == .settings {
-            playHaptic("click")
-            showSettingsSheet = true
-            return
+        var updated = petState
+        let wasResting = updated.isSleeping || updated.isHibernating
+        TamagoshiEngine.prepareForMenuAction(action, state: &updated)
+        if updated != petState {
+            petState = updated
+            PetPersistence.saveState(updated)
+            syncManager.pushPetStateToPhone(updated)
         }
+        if wasResting && !updated.isSleeping && !updated.isHibernating {
+            visualAnimation = .idle
+            floatingEffect = .none
+            startMotionSensors()
+        }
+        action.activate(on: self)
+    }
 
-        if petState.isHibernating && action != .miniGame {
-            applyPetAction(.revive)
-            return
-        }
+    public func openMiniGame() {
+        if voicePhase == .idle { SpeechHelper.shared.stop() }
+        playHaptic("click")
+        presentedSheet = .miniGame
+    }
 
-        switch action {
-        case .pet:
-            tapPet()
-        case .feed:
-            startSpoonFeeding()
-        case .story:
-            tellFairytaleStory()
-        case .chat:
-            startInPlaceVoiceQuestion()
-        case .miniGame:
-            playHaptic("click")
-            showMiniGameSheet = true
-        case .clean:
-            cleanPoopAndBubbleWash()
-        case .settings:
-            showSettingsSheet = true
-        }
+    public func openSettings() {
+        playHaptic("click")
+        presentedSheet = .settings
     }
 
     /// Double-tap toggles sleep <-> awake (the only manual way to sleep/wake the pet).
@@ -1063,6 +1025,7 @@ public final class WatchGameViewModel: ObservableObject {
             triggerVisualReaction(.petting, effect: .hearts, ticks: 5, scale: 1.18)
             return
         }
+        TamagoshiEngine.advanceTime(state: &updated, now: Date())
         updated.isSleeping.toggle()
         petState = updated
         PetPersistence.saveState(updated)
@@ -1463,7 +1426,8 @@ public final class WatchGameViewModel: ObservableObject {
     }
 
     public func finishMiniGame(score: Int) {
-        showMiniGameSheet = false
+        guard presentedSheet == .miniGame else { return }
+        presentedSheet = nil
         idleTicksSinceInteraction = 0
         applyPetAction(.miniGameScore(score))
         triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 6, scale: 1.18)
