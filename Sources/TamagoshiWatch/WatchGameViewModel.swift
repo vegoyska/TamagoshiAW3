@@ -434,7 +434,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     public func startTicking() {
         guard ticker == nil else { return }
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.tickAnimationAndTime()
             }
         }
@@ -606,17 +606,30 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             : .unconfigured
     }
 
+    private static let watchChangeKey = "tamagoshi_watch_settings_changed_at"
+
+    /// Saves a choice made on the watch and remembers when, so an older phone config cannot undo it.
+    private func saveWatchChoice(_ updated: AIConfig) {
+        aiConfig = updated
+        PetPersistence.saveConfig(updated)
+        UserDefaults.standard.set(Date(), forKey: Self.watchChangeKey)
+    }
+
     private func applyIncomingConfig(_ newConfig: AIConfig) {
-        var merged = newConfig
+        var merged = aiConfig.merging(
+            phoneConfig: newConfig,
+            watchChangedAt: UserDefaults.standard.object(forKey: Self.watchChangeKey) as? Date
+        )
         // Preserve Watch's -90 deg software rotation unless explicitly changed after v1.8
         if UserDefaults.standard.bool(forKey: "tamagoshi_v18_force_landscapeLeft")
-            && newConfig.orientationMode == .landscapeRight
+            && merged.orientationMode == .landscapeRight
             && aiConfig.orientationMode == .landscapeLeft {
             merged.orientationMode = .landscapeLeft
         }
         if UserDefaults.standard.bool(forKey: "tamagoshi_v19_tap_to_confirm_menu") {
             merged.crownAutoConfirm = aiConfig.crownAutoConfirm
         }
+        guard merged != aiConfig else { return }
         aiConfig = merged
         aiStatus = Self.statusFromConfig(merged)
         PetPersistence.saveConfig(merged)
@@ -633,9 +646,8 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     public func switchWatchProvider(_ preset: AIProviderPreset) {
         var updated = aiConfig
         updated.applyPreset(preset)
-        aiConfig = updated
+        saveWatchChoice(updated)
         aiStatus = Self.statusFromConfig(updated)
-        PetPersistence.saveConfig(updated)
         playHaptic(updated.isConfiguredForOnline ? "success" : "failure")
     }
 
@@ -650,8 +662,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             updated.networkMode = .directWiFi
         }
         updated.preferIPhoneRelay = (updated.networkMode == .phoneRelayFirst)
-        aiConfig = updated
-        PetPersistence.saveConfig(updated)
+        saveWatchChoice(updated)
         playHaptic("click")
     }
 
@@ -665,8 +676,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         case .portrait:
             updated.orientationMode = .landscapeRight
         }
-        aiConfig = updated
-        PetPersistence.saveConfig(updated)
+        saveWatchChoice(updated)
         playHaptic("click")
     }
 
@@ -1612,8 +1622,9 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     }
 
     public func toggleTTS() {
-        aiConfig.ttsEnabled.toggle()
-        PetPersistence.saveConfig(aiConfig)
+        var updated = aiConfig
+        updated.ttsEnabled.toggle()
+        saveWatchChoice(updated)
         if !aiConfig.ttsEnabled {
             SpeechHelper.shared.stop()
         }
@@ -1770,8 +1781,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         case .kitty:  updated.petSpecies = .tracee
         case .tracee: updated.petSpecies = .bunny
         }
-        aiConfig = updated
-        PetPersistence.saveConfig(updated)
+        saveWatchChoice(updated)
 
         var state = petState
         state.name = updated.petSpecies.defaultNamePL

@@ -319,6 +319,24 @@ public struct AIConfig: Codable, Equatable {
         }
     }
 
+    /// Takes a config sent by the phone. The phone sends its last saved one at every watch launch, so choices
+    /// made on the watch after that save win. Keys, models and the personality always come from the phone.
+    public func merging(phoneConfig: AIConfig, watchChangedAt: Date?) -> AIConfig {
+        var merged = phoneConfig
+        if let changedAt = watchChangedAt, changedAt > phoneConfig.updatedAt {
+            if merged.activePreset != activePreset {
+                merged.applyPreset(activePreset)
+            }
+            merged.petSpecies = petSpecies
+            merged.ttsEnabled = ttsEnabled
+            merged.orientationMode = orientationMode
+            merged.networkMode = networkMode
+            merged.preferIPhoneRelay = preferIPhoneRelay
+            merged.updatedAt = phoneConfig.updatedAt
+        }
+        return merged
+    }
+
     public mutating func applyPreset(_ preset: AIProviderPreset) {
         activePreset = preset
         switch preset {

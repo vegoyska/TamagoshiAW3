@@ -27,11 +27,24 @@ jobs:
           found = [d['udid'] for r, ds in sorted(json.load(sys.stdin)['devices'].items()) if 'watchOS' in r for d in ds if 'SE' in d['name']]
           print(found[-1])")
           xcodebuild test -project UITests/WatchUITests.xcodeproj -scheme WatchUITests \
-            -destination "id=$UDID" -resultBundlePath result.xcresult 2>&1 | tee test.log | grep -E "error:|Test Case|Executed|\*\*" || true
+            -destination "id=$UDID" -resultBundlePath result.xcresult 2>&1 | tee test.log | grep -vE "^ +(cd|export|builtin|/Applications)" | grep -E "error:|Test Case|Executed|\*\*|SCREEN|identifier:" || true
           grep -q "TEST SUCCEEDED" test.log
       - name: Export screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path result.xcresult --output-path shots || true
+      - name: Print the screenshots as text, so that tools without artifact access can read them
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, json, pathlib, subprocess
+          for test in json.load(open("shots/manifest.json")):
+              for a in test["attachments"]:
+                  f = pathlib.Path("shots") / a["exportedFileName"]
+                  if f.suffix != ".png":
+                      continue
+                  subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "330", str(f), "--out", "/tmp/s.jpg"], capture_output=True)
+                  print("SHOT", a["suggestedHumanReadableName"].split("_")[0].replace(" ", "-"), base64.b64encode(open("/tmp/s.jpg", "rb").read()).decode())
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

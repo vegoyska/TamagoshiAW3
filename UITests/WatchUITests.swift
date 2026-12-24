@@ -29,6 +29,14 @@ final class WatchUITests: XCTestCase {
         add(attachment)
     }
 
+    private func expectPet(_ message: String) {
+        if !dock(0).waitForExistence(timeout: 6) {
+            print("SCREEN \(message)\n\(app.debugDescription)")
+            shot("fail-\(message)")
+            XCTFail("no pet screen: \(message)")
+        }
+    }
+
     /// Swipes the wheel one icon at a time from the heart, as a finger does.
     private func scroll(to index: Int) {
         for current in 0..<index {
@@ -59,7 +67,7 @@ final class WatchUITests: XCTestCase {
                 shot("05-settings-3")
             }
             press(element("settings.close"))
-            XCTAssertTrue(dock(0).waitForExistence(timeout: 5), "back to the pet, round \(round)")
+            expectPet("settings-\(round)")
         }
         shot("06-after-settings")
     }
@@ -75,7 +83,7 @@ final class WatchUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
             shot("11-memory-\(round)")
             press(element("game.close"))
-            XCTAssertTrue(dock(0).waitForExistence(timeout: 5))
+            expectPet("game-\(round)")
         }
     }
 
@@ -122,7 +130,7 @@ final class WatchUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
             shot("40-settings-turn-\(turn)")
             press(element("settings.close"))
-            XCTAssertTrue(dock(0).waitForExistence(timeout: 5))
+            expectPet("turn-\(turn)")
             Thread.sleep(forTimeInterval: 1)
             shot("41-pet-turn-\(turn)")
         }

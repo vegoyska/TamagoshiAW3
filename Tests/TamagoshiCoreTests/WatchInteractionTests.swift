@@ -104,4 +104,21 @@ final class WatchInteractionTests: XCTestCase {
         XCTAssertLessThanOrEqual(pose.squashY, 1.12)
         XCTAssertEqual(PetPose.following(translationX: 0, translationY: 0), .neutral)
     }
+
+    func testPhoneConfigDoesNotUndoNewerWatchChoices() {
+        let sent = Date(timeIntervalSince1970: 1_000)
+        let phone = AIConfig(geminiAPIKey: "G", grokAPIKey: "X", ttsEnabled: true, petSpecies: .bunny, updatedAt: sent)
+        var watch = AIConfig(ttsEnabled: false, orientationMode: .portrait, petSpecies: .kitty)
+        watch.applyPreset(.grok)
+
+        let kept = watch.merging(phoneConfig: phone, watchChangedAt: sent.addingTimeInterval(60))
+        XCTAssertEqual(kept.petSpecies, .kitty)
+        XCTAssertFalse(kept.ttsEnabled)
+        XCTAssertEqual(kept.orientationMode, .portrait)
+        XCTAssertEqual(kept.trimmedAPIKey, "X")
+        XCTAssertEqual(kept.trimmedGeminiKey, "G")
+
+        XCTAssertEqual(watch.merging(phoneConfig: phone, watchChangedAt: sent.addingTimeInterval(-60)), phone)
+        XCTAssertEqual(watch.merging(phoneConfig: phone, watchChangedAt: nil), phone)
+    }
 }
