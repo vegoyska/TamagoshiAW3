@@ -342,6 +342,9 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     @Published public var feedingProgress: Double = 0.0
     @Published public var spoonAtMouth: Bool = false
 
+    /// A butterfly that sometimes visits the idle pet. The number is its stop on the way through the room, nil = not here.
+    @Published public private(set) var butterflyStop: Int?
+
     // Subtle real-time tilt offset from CoreMotion accelerometer
     @Published public var tiltOffsetX: CGFloat = 0.0
 
@@ -382,6 +385,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     private var idleTicksSinceInteraction: Int = 0
     private var walkDirection: CGFloat = 1.0
     private var tickCounter: Int = 0
+    private var ticksSinceButterfly: Int = 0
 
     public init() {
         var loadedState = PetPersistence.loadState()
@@ -718,6 +722,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
 
         spriteFrame = (spriteFrame + 1) % 2
         breathPhase.toggle()
+        moveButterfly()
 
         if petState.isSleeping {
             assign(\.visualAnimation, .sleeping)
@@ -837,6 +842,48 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
                 }
             }
         }
+    }
+
+    /// The butterfly comes about once a minute, only when the pet has nothing else to do, and leaves by itself.
+    private func moveButterfly() {
+        let isPetFree = !petState.isSleeping && !petState.isHibernating && !isFeedingMode && voicePhase == .idle
+        guard isPetFree else {
+            assign(\.butterflyStop, nil)
+            return
+        }
+        if let stop = butterflyStop {
+            ticksSinceButterfly = 0
+            butterflyStop = stop + 1 < Self.butterflyStopCount ? stop + 1 : nil
+        } else {
+            ticksSinceButterfly += 1
+            if ticksSinceButterfly >= butterflyInterval && animTicksRemaining == 0 {
+                butterflyStop = 0
+            }
+        }
+    }
+
+    public static let butterflyStopCount = 12
+
+    private var butterflyInterval: Int {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TAMA_BUTTERFLY"] != nil { return 3 }
+        #endif
+        return 55
+    }
+
+    public func catchButterfly() {
+        guard butterflyStop != nil else { return }
+        butterflyStop = nil
+        idleTicksSinceInteraction = 0
+        requestedTouchZone = nil
+        var updated = petState
+        updated.happiness = min(100.0, updated.happiness + 5.0)
+        updated.xp += 3
+        petState = updated
+        PetPersistence.saveState(updated)
+        triggerVisualReaction(.loving, effect: .stars, ticks: 5, scale: 1.14)
+        playHaptic("success")
+        SpeechHelper.shared.playEffect(.cardMatch, enabled: aiConfig.ttsEnabled)
     }
 
     private func blinkOnce() {
@@ -1421,7 +1468,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
                 PetPersistence.saveState(fullState)
                 self.syncManager.pushPetStateToPhone(fullState)
 
-                self.triggerVisualReaction(.sendingHearts, effect: .bigHugHearts, ticks: 8, scale: 1.22)
+                self.triggerVisualReaction(.loving, effect: .bigHugHearts, ticks: 8, scale: 1.22)
                 self.playHaptic("success")
                 SpeechHelper.shared.playEffectAndVoiceClip(
                     .wakeChime,
@@ -1753,7 +1800,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
                 config: cfg,
                 petState: state,
                 audioData: data,
-                mimeType: "audio/mp4",
+                mimeType: "audio/m4a",
                 session: TamagoshiAIClient.directWiFiSession
             )
             guard self.voiceGeneration == generation else { return }

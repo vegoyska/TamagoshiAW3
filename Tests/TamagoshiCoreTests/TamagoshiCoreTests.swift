@@ -195,10 +195,10 @@ final class TamagoshiCoreTests: XCTestCase {
         let contents = try XCTUnwrap(json["contents"] as? [[String: Any]])
         let parts = try XCTUnwrap(contents.first?["parts"] as? [[String: Any]])
         let inlineData = try XCTUnwrap(parts.last?["inline_data"] as? [String: Any])
-        XCTAssertEqual(inlineData["mime_type"] as? String, "audio/mp4")
+        XCTAssertEqual(inlineData["mime_type"] as? String, "audio/m4a")
         XCTAssertEqual(inlineData["data"] as? String, dummyAudio.base64EncodedString())
         let body = String(data: bodyData, encoding: .utf8) ?? ""
-        XCTAssertTrue(body.contains("audio/mp4"))
+        XCTAssertTrue(body.contains("audio/m4a"))
         XCTAssertTrue(body.contains(dummyAudio.base64EncodedString()))
     }
 
@@ -356,6 +356,11 @@ private final class GeminiModelStub: URLProtocol {
         case "/v1beta/models":
             status = 200
             body = #"{"models":[{"name":"models/gemini-flash-9","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-flash-8","supportedGenerationMethods":["generateContent"]}]}"#
+        case "/v1beta/models/gemini-2.5-flash:generateContent":
+            // Like a model that refuses the thinking setting.
+            let refused = Self.body(of: request).contains("thinkingConfig")
+            status = refused ? 400 : 200
+            body = refused ? "{}" : #"{"candidates":[{"content":{"parts":[{"text":"Hmm","thought":true},{"text":"Hau! [MOOD:+2]"}]}}]}"#
         case "/v1beta/models/gemini-flash-8:generateContent":
             status = 200
             body = #"{"modelVersion":"gemini-revision-42","candidates":[{"content":{"parts":[{"text":"Tak!"}]}}]}"#
@@ -370,6 +375,19 @@ private final class GeminiModelStub: URLProtocol {
     }
 
     override func stopLoading() {}
+
+    private static func body(of request: URLRequest) -> String {
+        guard let stream = request.httpBodyStream else { return String(decoding: request.httpBody ?? Data(), as: UTF8.self) }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { return String(decoding: data, as: UTF8.self) }
+            data.append(contentsOf: buffer[0..<count])
+        }
+    }
 }
 
 final class GeminiRecoveryTests: XCTestCase {
@@ -385,6 +403,41 @@ final class GeminiRecoveryTests: XCTestCase {
         XCTAssertTrue(voice.isFromAI)
         XCTAssertEqual(text.geminiModel, "gemini-revision-42")
         XCTAssertEqual(voice.geminiModel, "gemini-revision-42")
+    }
+
+    func testTextAndVoiceAskAgainWhenModelRefusesThinkingSetting() async {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [GeminiModelStub.self]
+        let session = URLSession(configuration: settings)
+        defer { session.invalidateAndCancel() }
+        let config = AIConfig(provider: .gemini, apiKey: "test", model: "gemini-2.5-flash")
+        let text = await TamagoshiAIClient.sendChat(config: config, petState: PetState(), history: [], userMessage: "Hej", session: session)
+        let voice = await TamagoshiAIClient.sendAudioChat(config: config, petState: PetState(), audioData: Data([1]), session: session)
+        for reply in [text, voice] {
+            XCTAssertTrue(reply.isFromAI)
+            XCTAssertEqual(reply.replyText, "Hau!", "hidden thoughts are not read aloud")
+            XCTAssertEqual(reply.moodDelta, 2)
+        }
+    }
+
+    func testThinkingIsKeptLowForEachGeminiFamily() throws {
+        func thinking(_ model: String, audio: Bool) throws -> [String: Any]? {
+            let config = AIConfig(provider: .gemini, apiKey: "test", model: model)
+            let request = audio
+                ? try TamagoshiAIClient.buildAudioURLRequest(config: config, petState: PetState(), audioData: Data([1]), modelOverride: model)
+                : try TamagoshiAIClient.buildURLRequest(config: config, petState: PetState(), history: [], userMessage: "Hej")
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            let generation = try XCTUnwrap(root["generationConfig"] as? [String: Any])
+            XCTAssertEqual(generation["maxOutputTokens"] as? Int, TamagoshiAIClient.geminiMaxOutputTokens)
+            return generation["thinkingConfig"] as? [String: Any]
+        }
+        for audio in [false, true] {
+            XCTAssertEqual(try thinking("gemini-2.5-flash", audio: audio)?["thinkingBudget"] as? Int, 0)
+            XCTAssertEqual(try thinking("gemini-2.5-flash-lite", audio: audio)?["thinkingBudget"] as? Int, 0)
+            XCTAssertEqual(try thinking("gemini-2.5-pro", audio: audio)?["thinkingBudget"] as? Int, 128)
+            XCTAssertEqual(try thinking("gemini-3.6-flash", audio: audio)?["thinkingLevel"] as? String, "low")
+            XCTAssertNil(try thinking("gemini-flash-latest", audio: audio))
+        }
     }
 }
 

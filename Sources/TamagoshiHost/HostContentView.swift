@@ -30,7 +30,7 @@ struct HostContentView: View {
     private var suggestedModels: [String] {
         switch config.activePreset {
         case .gemini:
-            return ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+            return ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
         case .grok:
             return ["grok-3-mini", "grok-3-fast", "grok-2-latest"]
         case .deepseek:

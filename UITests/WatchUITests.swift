@@ -22,6 +22,16 @@ final class WatchUITests: XCTestCase {
         target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
+    /// Taps a point of the landscape content (170x136, crown at the bottom), as a finger would.
+    /// The game redraws 25 times a second and the simulator then reports wrong frames for its buttons.
+    private func tapContent(x: CGFloat, y: CGFloat) {
+        let screen = app.frame
+        let left = (screen.width - 136) / 2
+        let top = (screen.height - 170) / 2
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: left + y, dy: top + 170 - x)).tap()
+    }
+
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -79,10 +89,10 @@ final class WatchUITests: XCTestCase {
             XCTAssertTrue(element("game.close").waitForExistence(timeout: 5), "game, round \(round)")
             Thread.sleep(forTimeInterval: 2)
             shot("10-balloons-\(round)")
-            press(element("game.switch"))
+            tapContent(x: 144, y: 16)
             Thread.sleep(forTimeInterval: 1)
             shot("11-memory-\(round)")
-            press(element("game.close"))
+            tapContent(x: 25, y: 16)
             expectPet("game-\(round)")
         }
     }
@@ -92,7 +102,10 @@ final class WatchUITests: XCTestCase {
         XCTAssertTrue(element("feeding.close").waitForExistence(timeout: 5))
         shot("20-feeding")
         let pet = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
-        for _ in 0..<9 { pet.tap() }
+        for spoonful in 0..<9 {
+            pet.tap()
+            if spoonful == 3 { shot("20-spoonful") }
+        }
         shot("21-fed")
         XCTAssertTrue(dock(0).waitForExistence(timeout: 12), "feeding ends by itself")
     }
@@ -119,6 +132,19 @@ final class WatchUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(dock(0).waitForExistence(timeout: 20))
         }
+    }
+
+    func testButterflyVisitsAndCanBeCaught() {
+        app.terminate()
+        app.launchEnvironment["TAMA_BUTTERFLY"] = "1"
+        app.launch()
+        XCTAssertTrue(element("butterfly").waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        shot("50-butterfly")
+        press(element("butterfly"))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("51-caught")
+        XCTAssertFalse(element("butterfly").exists)
     }
 
     func testEveryOrientationKeepsSettingsReachable() {

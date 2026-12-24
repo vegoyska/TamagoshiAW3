@@ -133,7 +133,7 @@ struct WatchMainView: View {
                     species: viewModel.aiConfig.petSpecies,
                     orientationMode: viewModel.aiConfig.orientationMode,
                     ttsEnabled: viewModel.aiConfig.ttsEnabled,
-                    onFinish: viewModel.finishMiniGame
+                    onFinish: { score in viewModel.finishMiniGame(score: score) }
                 )
             case .some(.settings):
                 WatchSettingsView(viewModel: viewModel)
@@ -419,6 +419,10 @@ struct WatchMainView: View {
                 // Depth Layer 4 (Foreground Poppable Balloon Hearts — enhanced parallax)
                 ambientHeartsOverlay(width: width)
 
+                if let stop = viewModel.butterflyStop {
+                    butterfly(stop: stop, width: width)
+                }
+
                 // Cute tappable post-meal poops on the 3D floor (tap poop OR tap Bubbles icon to wash clean!)
                 if viewModel.petState.poopCount > 0 && !viewModel.isFeedingMode {
                     VStack {
@@ -506,7 +510,15 @@ struct WatchMainView: View {
     @ViewBuilder
     private var animatedSpoonOverlay: some View {
         let bob: CGFloat = viewModel.breathPhase ? -3.0 : 3.0
-        KawaiiIconView(.spoon, size: 36)
+        let isLastSpoonful = viewModel.feedingProgress > 0.75 && viewModel.feedingProgress < 1.0
+            || (viewModel.feedingProgress >= 1.0 && viewModel.spoonAtMouth)
+        ZStack {
+            KawaiiIconView(.spoon, size: 36)
+            if isLastSpoonful, let treat = KawaiiIconKind(rawValue: viewModel.aiConfig.petSpecies.favoriteTreat.rawValue) {
+                KawaiiIconView(treat, size: 22)
+                    .offset(x: -8, y: -10)
+            }
+        }
             .rotationEffect(.degrees(viewModel.spoonAtMouth ? -24.0 : 12.0))
             .scaleEffect(viewModel.spoonAtMouth ? 1.14 : 1.0)
             .offset(
@@ -542,6 +554,24 @@ struct WatchMainView: View {
             .accessibilityIdentifier("feeding.close")
         }
         .padding(.bottom, 7)
+    }
+
+    /// Flutters over the pet's head from one side of the room to the other. Tapping it makes the pet happy.
+    private func butterfly(stop: Int, width: CGFloat) -> some View {
+        let way = CGFloat(stop) / CGFloat(WatchGameViewModel.butterflyStopCount - 1)
+        return KawaiiIconView(.butterfly, size: 24)
+            .rotationEffect(.degrees(stop % 2 == 0 ? -14 : 14))
+            .frame(width: 44, height: 40)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                cancelPendingTaps()
+                viewModel.catchButterfly()
+            }
+            .accessibilityLabel(Text("Motylek"))
+            .accessibilityIdentifier("butterfly")
+            .offset(x: (way - 0.5) * width * 0.62, y: stop % 2 == 0 ? -26 : -15)
+            .animation(.easeInOut(duration: 0.95), value: stop)
+            .transition(.opacity)
     }
 
     private var isDockExpanded: Bool {

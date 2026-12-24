@@ -74,6 +74,9 @@ Zwykły *Sideloadly* i *AltStore* wycinają aplikację zegarka z pliku `.ipa`. U
 ---
 
 ## Sterowanie na Apple Watch Series 3
-- **Koronka Digital Crown:** przełączanie akcji (`🍖 Karm`, `🎙️ AI Czat`, `🎮 Gra`, `🧼 Sprzątaj`, `💤 Sen`) + sterowanie w mini-grze *Złap Bajty*.
-- **Tapnięcie w stworka:** głaskanie (z 15-sekundowym cooldownem anty-spamowym) i wibracja *Taptic Engine*.
-- **AI Czat:** tapnij pole tekstowe `🎙️ Powiedz coś...`, aby podyktować wiadomość głosem po polsku (albo użyj jednego z 4 szybkich przycisków). Zwierzak odpowie tekstem i przeczyta odpowiedź przez głośnik zegarka (`🔊`).
+- **Dolny pasek:** obróć koronkę albo przesuń palcem po pasku, a potem dotknij ikony. Kolejno: serduszko (głaskanie), karmienie, gra, bajka, pytanie głosowe, kąpiel, ustawienia.
+- **Zwierzak:** dotknięcie głaszcze to miejsce (uszko, nosek, brzuszek), przytrzymanie przytula, przesuwanie palcem drapie. Trzy szybkie dotknięcia usypiają lub budzą, cztery zaczynają pytanie głosowe.
+- **Karmienie:** każde dotknięcie to jedna łyżeczka. Na ostatniej jest ulubiony przysmak zwierzaka.
+- **Motylek:** czasem przylatuje, gdy zwierzak odpoczywa. Dotknij go, żeby ucieszyć zwierzaka.
+- **Pytanie głosowe:** poczekaj na „Słucham Cię!”, zadaj pytanie i chwilę poczekaj. Potrzebny jest klucz Gemini i internet.
+- **Ustawienia:** trzy strony, różowy ✕ zawsze zamyka. Na trzeciej stronie jest test Wi-Fi i AI oraz ostatni błąd.

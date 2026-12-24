@@ -1420,6 +1420,8 @@ public struct KawaiiBunnyView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
+                // Faces switch at once. Without this the breathing animation cross-fades them and the pet looks see-through.
+                .transaction { $0.animation = nil }
         } else {
             PixelSpriteView(
                 grid: PixelSprites.spriteGrid(for: stage, mood: mood, animation: animation, frame: frame),

@@ -14,7 +14,7 @@ struct WatchSettingsView: View {
     var body: some View {
         RotatedWatchCanvas(orientation: viewModel.aiConfig.orientationMode) { width, height in
             VStack(spacing: 4) {
-                header
+                header(isWide: width > 150)
                 VStack(spacing: 4) {
                     pageContent
                 }
@@ -27,7 +27,7 @@ struct WatchSettingsView: View {
         }
     }
 
-    private var header: some View {
+    private func header(isWide: Bool) -> some View {
         HStack(spacing: 0) {
             Button(action: { viewModel.closeSettings() }) {
                 Image(systemName: "xmark.circle.fill")
@@ -40,12 +40,18 @@ struct WatchSettingsView: View {
             .accessibilityLabel(Text("Zamknij"))
             .accessibilityIdentifier("settings.close")
 
-            Text("Ustawienia")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+            Group {
+                if isWide {
+                    Text("Ustawienia")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                } else {
+                    // Upright, the word does not fit between the two buttons.
+                    KawaiiIconView(.gear, size: 18)
+                }
+            }
+            .frame(maxWidth: .infinity)
 
             Button(action: { showPage((page + 1) % pageCount) }) {
                 HStack(spacing: 3) {
@@ -111,7 +117,7 @@ struct WatchSettingsView: View {
         if !note.isEmpty { return note }
         let gemini = viewModel.aiConfig.trimmedGeminiKey.isEmpty ? "brak klucza" : "OK"
         let grok = viewModel.aiConfig.trimmedGrokKey.isEmpty ? "brak klucza" : "OK"
-        return "Gemini: \(gemini)\nGrok: \(grok)\n\(viewModel.wifiLatencyNote)"
+        return "Gemini: \(gemini), Grok: \(grok)\n\(viewModel.wifiLatencyNote)\n\(viewModel.aiStatus.badgeText)"
     }
 
     private func showPage(_ newPage: Int) {

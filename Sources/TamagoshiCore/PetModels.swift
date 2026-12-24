@@ -36,6 +36,26 @@ public enum PetSpecies: String, Codable, CaseIterable, Identifiable, Equatable {
     }
 }
 
+/// Small treats, drawn with the icons of the same name.
+public enum PetTreat: String, CaseIterable, Equatable {
+    case apple
+    case cupcake
+    case flower
+    case star
+}
+
+public extension PetSpecies {
+    /// Every pet has its own favourite, served on the last spoonful of a meal.
+    var favoriteTreat: PetTreat {
+        switch self {
+        case .bunny: return .apple
+        case .turtle: return .flower
+        case .kitty: return .cupcake
+        case .tracee: return .star
+        }
+    }
+}
+
 public enum PetStage: String, Codable, CaseIterable, Equatable {
     case egg
     case baby

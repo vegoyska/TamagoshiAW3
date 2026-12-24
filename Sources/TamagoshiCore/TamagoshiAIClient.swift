@@ -68,6 +68,9 @@ public struct AIExchangeResult: Equatable {
 public enum TamagoshiAIClient {
     public static let maxHistoryCount: Int = 10
     public static let maxOutputTokens: Int = 160
+    /// Gemini counts hidden thinking into this limit. With 160 the answer could come back cut off or empty.
+    /// The persona prompt keeps answers short, so the limit is only a safety net.
+    public static let geminiMaxOutputTokens: Int = 1024
     public static let requestTimeoutSeconds: TimeInterval = 18.0
 
     /// Battery-optimized URLSession for standalone Apple Watch Series 3 local Wi-Fi (2.4 GHz):
@@ -208,6 +211,52 @@ public enum TamagoshiAIClient {
         return s
     }
 
+    /// Keeps thinking as low as each model family allows: a child waits for the answer and the watch has little time.
+    /// Gemini 2.5 takes a token budget, Gemini 3 and newer a level. Unknown names (such as aliases) use the model's default.
+    static func geminiGenerationConfig(model: String) -> [String: Any] {
+        var config: [String: Any] = [
+            "maxOutputTokens": geminiMaxOutputTokens,
+            "temperature": 0.85
+        ]
+        let slug = model.lowercased()
+        if slug.hasPrefix("gemini-2.5-flash") {
+            config["thinkingConfig"] = ["thinkingBudget": 0]
+        } else if slug.hasPrefix("gemini-2.5-pro") {
+            config["thinkingConfig"] = ["thinkingBudget": 128]
+        } else if slug.hasPrefix("gemini-"),
+                  let major = Int(slug.dropFirst("gemini-".count).prefix { $0.isNumber }), major >= 3 {
+            config["thinkingConfig"] = ["thinkingLevel": "low"]
+        }
+        return config
+    }
+
+    /// The same request without `thinkingConfig`, or nil when it has none.
+    static func withoutThinkingConfig(_ request: URLRequest) -> URLRequest? {
+        guard let body = request.httpBody,
+              var root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              var generation = root["generationConfig"] as? [String: Any],
+              generation.removeValue(forKey: "thinkingConfig") != nil else { return nil }
+        root["generationConfig"] = generation
+        guard let plainBody = try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes]) else {
+            return nil
+        }
+        var plain = request
+        plain.httpBody = plainBody
+        return plain
+    }
+
+    /// Sends a request. If a model rejects the thinking setting (HTTP 400), asks once more without it.
+    private static func perform(_ request: URLRequest, session: URLSession) async throws -> (Data, HTTPURLResponse) {
+        var (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 400, let plain = withoutThinkingConfig(request) {
+            (data, response) = try await session.data(for: plain)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
+        }
+        return (data, http)
+    }
+
     private static func alternateGeminiModels(apiKey: String, excluding attempted: [String], session: URLSession) async -> [String] {
         let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000")!
         var request = URLRequest(url: url, timeoutInterval: 10)
@@ -282,16 +331,12 @@ public enum TamagoshiAIClient {
                 "parts": [["text": userMessage]]
             ])
 
-            let generationConfig: [String: Any] = [
-                "maxOutputTokens": maxOutputTokens,
-                "temperature": 0.85
-            ]
             let payload: [String: Any] = [
                 "system_instruction": [
                     "parts": [["text": systemPrompt]]
                 ],
                 "contents": contents,
-                "generationConfig": generationConfig
+                "generationConfig": geminiGenerationConfig(model: cleanModel)
             ]
 
             var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
@@ -363,7 +408,10 @@ public enum TamagoshiAIClient {
                let first = candidates.first,
                let content = first["content"] as? [String: Any],
                let parts = content["parts"] as? [[String: Any]] {
-                let joined = parts.compactMap { $0["text"] as? String }.joined(separator: " ")
+                let joined = parts
+                    .filter { ($0["thought"] as? Bool) != true }
+                    .compactMap { $0["text"] as? String }
+                    .joined(separator: " ")
                 rawText = joined
             } else {
                 rawText = nil
@@ -515,10 +563,7 @@ public enum TamagoshiAIClient {
                     now: now,
                     calendar: calendar
                 )
-                let (data, response) = try await session.data(for: request)
-                guard let httpResponse = response as? HTTPURLResponse else {
-                    throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
-                }
+                let (data, httpResponse) = try await perform(request, session: session)
                 let parsed = try parseAIResponse(
                     provider: effectiveProvider,
                     data: data,
@@ -558,13 +603,13 @@ public enum TamagoshiAIClient {
         )
     }
 
-    /// Builds a native Gemini multimodal audio request (`inline_data` with `audio/mp4`)
+    /// Builds a native Gemini multimodal audio request (`inline_data` with `audio/m4a`)
     /// so the Watch can listen in-place without opening the system dictation screen!
     public static func buildAudioURLRequest(
         config: AIConfig,
         petState: PetState,
         audioData: Data,
-        mimeType: String = "audio/mp4",
+        mimeType: String = "audio/m4a",
         modelOverride: String? = nil,
         now: Date = Date(),
         calendar: Calendar = Calendar.current
@@ -606,10 +651,7 @@ public enum TamagoshiAIClient {
                 "parts": [["text": systemPrompt]]
             ],
             "contents": [userContent],
-            "generationConfig": [
-                "maxOutputTokens": maxOutputTokens,
-                "temperature": 0.85
-            ] as [String: Any]
+            "generationConfig": geminiGenerationConfig(model: cleanModel)
         ]
 
         var req = URLRequest(url: url, timeoutInterval: requestTimeoutSeconds)
@@ -625,7 +667,7 @@ public enum TamagoshiAIClient {
         config: AIConfig,
         petState: PetState,
         audioData: Data,
-        mimeType: String = "audio/mp4",
+        mimeType: String = "audio/m4a",
         now: Date = Date(),
         calendar: Calendar = Calendar.current,
         session: URLSession = TamagoshiAIClient.directWiFiSession
@@ -660,10 +702,7 @@ public enum TamagoshiAIClient {
                     now: now,
                     calendar: calendar
                 )
-                let (data, response) = try await session.data(for: req)
-                guard let httpResponse = response as? HTTPURLResponse else {
-                    throw AIClientError.networkFailure("Brak odpowiedzi HTTP")
-                }
+                let (data, httpResponse) = try await perform(req, session: session)
                 let parsed = try parseAIResponse(provider: .gemini, data: data, httpStatus: httpResponse.statusCode)
                 return AIExchangeResult(
                     replyText: parsed.text,
@@ -689,14 +728,9 @@ public enum TamagoshiAIClient {
             }
         }
 
-        let reason: String
-        if case .httpError(let code, _) = lastError {
-            reason = "Gemini zwróciło błąd HTTP \(code)."
-        } else {
-            reason = lastError.shortDescriptionPL
-        }
+        // Read aloud to a child, so no error codes here. The status keeps the reason for the settings page.
         return AIExchangeResult(
-            replyText: "Nie udało się uzyskać odpowiedzi głosowej. \(reason)",
+            replyText: "Ojej, nie udało mi się teraz odpowiedzieć. Zapytaj mnie jeszcze raz za chwilkę!",
             moodDelta: 0,
             isFromAI: false,
             status: .fallbackOffline(errorSummary: lastError.shortDescriptionPL)
