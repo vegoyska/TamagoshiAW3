@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 
 /// Synthesized realistic animal & cartoon emotion sound effects for Apple Watch Series 3 speaker.
-public enum KawaiiSoundEffect: String {
+public enum KawaiiSoundEffect: String, CaseIterable {
     case kittyMeow
     case kittyPurr
     case bunnyChirp
@@ -38,6 +38,7 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     private var pendingSpeechWork: DispatchWorkItem?
     private var lipSyncTimer: Timer?
     private var lipToggleFallback: Bool = false
+    private var isSessionConfigured: Bool = false
     private var wavCache: [KawaiiSoundEffect: Data] = [:]
     private let cacheLock = NSLock()
     private let sampleRate: Double = 22050.0
@@ -107,9 +108,15 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     private func configureAudioSession() {
         #if os(iOS) || os(watchOS)
         let session = AVAudioSession.sharedInstance()
+        // Activating the session blocks the main thread, so do it once and not on every tap.
+        // While the microphone is open, .playAndRecord can play sounds as well.
+        if isSessionConfigured && (session.category == .playback || session.category == .playAndRecord) {
+            return
+        }
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
+            isSessionConfigured = true
         } catch {
             // Non-fatal on simulator or restricted audio states
         }
@@ -168,6 +175,15 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         playSynthesizedFallback(effect)
     }
 
+    /// Builds the synthesized sounds in the background, so the first tap does not wait for them.
+    public func prewarmEffects() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            for effect in KawaiiSoundEffect.allCases where self?.bundledRealSFXName(for: effect) == nil {
+                _ = self?.cachedWAV(for: effect)
+            }
+        }
+    }
+
     private func playSynthesizedFallback(_ effect: KawaiiSoundEffect) {
         let wavData = cachedWAV(for: effect)
         DispatchQueue.main.async { [weak self] in
@@ -196,6 +212,8 @@ public final class SpeechHelper: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             onComplete?()
             return
         }
+        // A delayed line from the previous reaction must not cut this clip off.
+        pendingSpeechWork?.cancel()
         configureAudioSession()
 
         if let url = Bundle.main.url(forResource: clipName, withExtension: "mp3") {

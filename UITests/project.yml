@@ -1,0 +1,46 @@
+# XcodeGen project only for the UI tests on the watch simulator (.github/workflows/watch-ui-tests.yml).
+# The IPA for the real watch is built by scripts/build_unsigned_ipa.sh and does not use this file.
+name: WatchUITests
+options:
+  deploymentTarget:
+    watchOS: "8.0"
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  TamagoshiWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: ../Sources/TamagoshiCore
+      - path: ../Sources/SharedUI
+      - path: ../Sources/TamagoshiWatch
+      - path: ../Resources/watchOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marcin.tamagoshi.watchkitapp
+        INFOPLIST_FILE: ../build/Info-watchOS.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  WatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: WatchUITests.swift
+    dependencies:
+      - target: TamagoshiWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marcin.tamagoshi.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TamagoshiWatch
+schemes:
+  WatchUITests:
+    build:
+      targets:
+        TamagoshiWatch: all
+        WatchUITests: [test]
+    test:
+      targets:
+        - WatchUITests

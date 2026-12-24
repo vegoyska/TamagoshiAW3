@@ -111,6 +111,7 @@ def generate_pbxproj():
     core_files = [
         "Sources/TamagoshiCore/PetModels.swift",
         "Sources/TamagoshiCore/TamagoshiEngine.swift",
+        "Sources/TamagoshiCore/WatchInteraction.swift",
         "Sources/TamagoshiCore/AIConfig.swift",
         "Sources/TamagoshiCore/TamagoshiAIClient.swift",
         "Sources/TamagoshiCore/PixelSprites.swift",
@@ -128,6 +129,7 @@ def generate_pbxproj():
         "Sources/TamagoshiWatch/TamagoshiWatchApp.swift",
         "Sources/TamagoshiWatch/WatchGameViewModel.swift",
         "Sources/TamagoshiWatch/WatchMainView.swift",
+        "Sources/TamagoshiWatch/WatchDockView.swift",
         "Sources/TamagoshiWatch/WatchChatView.swift",
         "Sources/TamagoshiWatch/WatchMiniGameView.swift",
         "Sources/TamagoshiWatch/WatchSettingsView.swift",

@@ -60,7 +60,7 @@ public enum PixelSprites {
             return f == 0 ? bunnyHappy0 : bunnyHappy1
         case .sneezing, .dizzy:
             return f == 0 ? bunnyBlink : bunnyKnock0
-        case .hugging:
+        case .hugging, .loving:
             return f == 0 ? bunnyHug0 : bunnyHug1
         case .eating:
             return f == 0 ? bunnyEat0 : bunnyEat1
@@ -70,7 +70,7 @@ public enum PixelSprites {
             return f == 0 ? bunnyKnock0 : bunnyKnock1
         case .sleeping:
             return f == 0 ? bunnySleep0 : bunnySleep1
-        case .blinking:
+        case .blinking, .yawning:
             return bunnyBlink
         case .idle:
             if mood == .sleepy {

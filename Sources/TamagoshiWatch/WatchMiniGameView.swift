@@ -36,8 +36,10 @@ struct WatchMiniGameView: View {
     @State private var roundToken: Int = 0
     @State private var celebrateFrame: Int = 0
 
-    private let frameTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
-    private let celebrateTimer = Timer.publish(every: 0.50, on: .main, in: .common).autoconnect()
+    // @State keeps one timer for the whole game. A plain property would start again on each redraw of the parent.
+    @State private var frameTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
+    @FocusState private var crownFocused: Bool
+    @State private var celebrateTimer = Timer.publish(every: 0.50, on: .main, in: .common).autoconnect()
 
     private var crownBounds: (from: Double, through: Double) {
         return WatchCrownMapper.crownRange(orientation: orientationMode, count: memoryEngine.cards.count)
@@ -52,35 +54,11 @@ struct WatchMiniGameView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let contentW = orientationMode.isLandscape ? geo.size.height : geo.size.width
-            let contentH = orientationMode.isLandscape ? geo.size.width : geo.size.height
-
-            ZStack {
-                Color.black
-                    .edgesIgnoringSafeArea(.all)
-
-                RadialGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: Color(red: 0.32, green: 0.14, blue: 0.28), location: 0.0),
-                        .init(color: Color(red: 0.14, green: 0.06, blue: 0.14), location: 0.66),
-                        .init(color: Color.black, location: 0.96)
-                    ]),
-                    center: .center,
-                    startRadius: 6,
-                    endRadius: max(geo.size.width, geo.size.height) * 0.56
-                )
-                .edgesIgnoringSafeArea(.all)
-
-                arcadeRootBody(width: contentW, height: contentH)
-                    .frame(width: contentW, height: contentH)
-                    .rotationEffect(.degrees(orientationMode.degrees))
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+        RotatedWatchCanvas(orientation: orientationMode) { width, height in
+            arcadeRootBody(width: width, height: height)
         }
-        .edgesIgnoringSafeArea(.all)
-        .navigationBarHidden(true)
         .focusable(true)
+        .focused($crownFocused)
         .digitalCrownRotation(
             $crownValue,
             from: crownBounds.from,
@@ -91,6 +69,7 @@ struct WatchMiniGameView: View {
             isHapticFeedbackEnabled: true
         )
         .onAppear {
+            crownFocused = true
             startFreshBalloonRound()
             crownValue = WatchCrownMapper.crownValue(forIndex: 0, orientation: orientationMode, count: memoryEngine.cards.count)
         }
@@ -120,15 +99,21 @@ struct WatchMiniGameView: View {
         VStack(spacing: 3) {
             // Clean icon-only top bar: Exit (left), Progress/Score (center), Game Mode Switcher (right)!
             HStack(spacing: 6) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.60))
-                    .onTapGesture {
-                        let bestScore = gameMode == .balloonPop
-                            ? max(1, balloonEngine.score / 2)
-                            : max(memoryEngine.matchedPairs, roundsWon * 4 + memoryEngine.matchedPairs)
-                        onFinish(bestScore)
-                    }
+                Button(action: {
+                    let bestScore = gameMode == .balloonPop
+                        ? max(1, balloonEngine.score / 2)
+                        : max(memoryEngine.matchedPairs, roundsWon * 4 + memoryEngine.matchedPairs)
+                    onFinish(bestScore)
+                }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(Color.white.opacity(0.75))
+                        .frame(width: 38, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Zakończ grę"))
+                .accessibilityIdentifier("game.close")
 
                 if gameMode == .balloonPop {
                     let frac = CGFloat(max(0.0, min(1.0, balloonEngine.timeRemaining / balloonEngine.roundDuration)))
@@ -173,9 +158,11 @@ struct WatchMiniGameView: View {
                 ZStack {
                     Capsule()
                         .fill(Color.white.opacity(0.16))
-                        .frame(width: 26, height: 18)
-                    KawaiiIconView(gameMode == .balloonPop ? .flower : .balloonPink, size: 13)
+                        .frame(width: 32, height: 22)
+                    KawaiiIconView(gameMode == .balloonPop ? .flower : .balloonPink, size: 15)
                 }
+                .frame(width: 40, height: 28)
+                .accessibilityIdentifier("game.switch")
                 .contentShape(Rectangle())
                 .onTapGesture {
                     WKInterfaceDevice.current().play(.click)
@@ -189,8 +176,9 @@ struct WatchMiniGameView: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 4)
+            .padding(.horizontal, 6)
+            .padding(.top, 2)
+            .zIndex(1)
 
             if gameMode == .balloonPop {
                 if balloonEngine.isFinished {
@@ -200,7 +188,7 @@ struct WatchMiniGameView: View {
                         onExit: { onFinish(max(3, balloonEngine.score / 2)) }
                     )
                 } else {
-                    balloonPopStage(width: width, height: height - 26)
+                    balloonPopStage(width: width, height: height - 33)
                 }
             } else {
                 if memoryEngine.isWon {

@@ -32,6 +32,49 @@ private enum WatchStatusBarHider {
     }
 }
 
+/// Full-screen black canvas that turns its content the way the watch is worn.
+/// The content gets the width and height it sees after the turn.
+struct RotatedWatchCanvas<Content: View>: View {
+    let orientation: WatchOrientationMode
+    let glow: [Gradient.Stop]
+    let content: (CGFloat, CGFloat) -> Content
+
+    init(
+        orientation: WatchOrientationMode,
+        glow: [Gradient.Stop] = [
+            .init(color: Color(red: 0.32, green: 0.14, blue: 0.28), location: 0.0),
+            .init(color: Color(red: 0.14, green: 0.06, blue: 0.14), location: 0.66),
+            .init(color: Color.black, location: 0.96)
+        ],
+        @ViewBuilder content: @escaping (CGFloat, CGFloat) -> Content
+    ) {
+        self.orientation = orientation
+        self.glow = glow
+        self.content = content
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = orientation.isLandscape ? geo.size.height : geo.size.width
+            let height = orientation.isLandscape ? geo.size.width : geo.size.height
+            ZStack {
+                Color.black
+                RadialGradient(
+                    gradient: Gradient(stops: glow),
+                    center: .center,
+                    startRadius: 6,
+                    endRadius: max(geo.size.width, geo.size.height) * 0.56
+                )
+                content(width, height)
+                    .frame(width: width, height: height)
+                    .rotationEffect(.degrees(orientation.degrees))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .edgesIgnoringSafeArea(.all)
+    }
+}
+
 /// Zero-text, 3D spatial landscape Tamagotchi designed for a 6-year-old!
 /// - 3D volumetric character standing on a glowing 3D perspective floor stage with CoreMotion parallax!
 /// - Silky-smooth 60-FPS spring scratching, tickling, finger-rubbing, and nose-sneezing!
@@ -47,8 +90,7 @@ struct WatchMainView: View {
     @State private var pendingTapWork: DispatchWorkItem? = nil
     @State private var dockAwakeTicks: Int = 4
 
-    // Battery-optimized 1.0s cadence (smooth 60-FPS scratching/rubbing uses GPU springs, ZERO background 10Hz dwell timer!)
-    private let animTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
+    @FocusState private var crownFocused: Bool
 
     private var actionCount: Int {
         return WatchCarouselAction.allCases.count
@@ -71,37 +113,58 @@ struct WatchMainView: View {
     }
 
 
+    /// Where the icon wheel stands between two icons while the crown turns.
+    private var dockPosition: Double {
+        let signed = viewModel.aiConfig.orientationMode == .landscapeLeft ? -crownValue : crownValue
+        return max(0.0, min(Double(actionCount - 1), signed))
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            let orient = viewModel.aiConfig.orientationMode
-            let contentW = orient.isLandscape ? geo.size.height : geo.size.width
-            let contentH = orient.isLandscape ? geo.size.width : geo.size.height
-
-            ZStack {
-                // Pure OLED black base so screen edges vanish seamlessly into the watch glass bezel!
-                Color.black
-                    .edgesIgnoringSafeArea(.all)
-
-                // Time-of-Day Dynamic 3D Atmospheric Aura (Morning Peach / Day Berry / Night Indigo, always melting to #000000 OLED black!)
-                RadialGradient(
-                    gradient: Gradient(stops: ambientRoomStops),
-                    center: UnitPoint(x: 0.5, y: 0.44),
-                    startRadius: 6,
-                    endRadius: max(geo.size.width, geo.size.height) * 0.56
-                )
+        // The game and the settings replace the pet here instead of opening as system sheets: a sheet does not
+        // turn with the screen, and its close button hides together with the clock.
+        ZStack {
+            Color.black
                 .edgesIgnoringSafeArea(.all)
-
-                oledEdgeFeatherOverlay
-
-                kawaiiRoomBody(width: contentW, height: contentH)
-                    .frame(width: contentW, height: contentH)
-                    .rotationEffect(.degrees(orient.degrees))
+            switch viewModel.presentedSheet {
+            case .none:
+                petScreen
+            case .some(.miniGame):
+                WatchMiniGameView(
+                    species: viewModel.aiConfig.petSpecies,
+                    orientationMode: viewModel.aiConfig.orientationMode,
+                    ttsEnabled: viewModel.aiConfig.ttsEnabled,
+                    onFinish: viewModel.finishMiniGame
+                )
+            case .some(.settings):
+                WatchSettingsView(viewModel: viewModel)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .edgesIgnoringSafeArea(.all)
         .navigationBarHidden(true)
+        .onAppear {
+            WatchStatusBarHider.hideSystemClock()
+            viewModel.startTicking()
+            viewModel.ensureStayAwakeSession()
+            viewModel.refreshWiFiConnectivity()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                WatchStatusBarHider.hideSystemClock()
+                viewModel.startTicking()
+                viewModel.ensureStayAwakeSession()
+                viewModel.refreshWiFiConnectivity()
+            } else {
+                viewModel.stopTicking()
+                viewModel.stopMotionSensors()
+            }
+        }
+    }
+
+    private var petScreen: some View {
+        RotatedWatchCanvas(orientation: viewModel.aiConfig.orientationMode, glow: ambientRoomStops) { width, height in
+            kawaiiRoomBody(width: width, height: height)
+        }
         .focusable(true)
+        .focused($crownFocused)
         .digitalCrownRotation(
             $crownValue,
             from: crownBounds.from,
@@ -112,22 +175,11 @@ struct WatchMainView: View {
             isHapticFeedbackEnabled: true
         )
         .onAppear {
-            WatchStatusBarHider.hideSystemClock()
-            viewModel.ensureStayAwakeSession()
-            viewModel.refreshWiFiConnectivity()
-            selectDockAction(.pet)
+            selectDockAction(.pet, animated: false)
+            crownFocused = true
         }
         .onChange(of: viewModel.aiConfig.orientationMode) { _ in
-            selectDockAction(.pet)
-        }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                WatchStatusBarHider.hideSystemClock()
-                viewModel.ensureStayAwakeSession()
-                viewModel.refreshWiFiConnectivity()
-            } else {
-                viewModel.stopMotionSensors()
-            }
+            selectDockAction(.pet, animated: false)
         }
         .onChange(of: selectedAction) { newAction in
             dockAwakeTicks = 5
@@ -140,27 +192,11 @@ struct WatchMainView: View {
                 viewModel.gazeDirection = 0
             }
         }
-        .onReceive(animTimer) { _ in
-            viewModel.tickAnimationAndTime()
+        .onChange(of: viewModel.breathPhase) { _ in
             if dockAwakeTicks > 0 && selectedAction == .pet {
                 dockAwakeTicks -= 1
             }
             WatchStatusBarHider.hideSystemClock()
-        }
-        .sheet(item: $viewModel.presentedSheet, onDismiss: {
-            WatchStatusBarHider.hideSystemClock()
-        }) { screen in
-            switch screen {
-            case .miniGame:
-                WatchMiniGameView(
-                    species: viewModel.aiConfig.petSpecies,
-                    orientationMode: viewModel.aiConfig.orientationMode,
-                    ttsEnabled: viewModel.aiConfig.ttsEnabled,
-                    onFinish: viewModel.finishMiniGame
-                )
-            case .settings:
-                WatchSettingsView(viewModel: viewModel)
-            }
         }
     }
 
@@ -193,12 +229,25 @@ struct WatchMainView: View {
         }
     }
 
-    private func selectDockAction(_ action: WatchCarouselAction) {
-        crownValue = WatchCrownMapper.crownValue(
+    private func selectDockAction(_ action: WatchCarouselAction, animated: Bool = true) {
+        let value = WatchCrownMapper.crownValue(
             forIndex: action.rawValue,
             orientation: viewModel.aiConfig.orientationMode,
             count: actionCount
         )
+        guard animated else {
+            crownValue = value
+            return
+        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+            crownValue = value
+        }
+    }
+
+    private func activateDockAction(_ action: WatchCarouselAction) {
+        cancelPendingTaps()
+        selectDockAction(action)
+        viewModel.triggerCarouselAction(action)
     }
 
     private func cancelPendingTaps() {
@@ -208,115 +257,80 @@ struct WatchMainView: View {
         pendingTapZone = nil
     }
 
-    /// Collects consecutive taps within a crisp 0.30s window:
-    /// - 1-2 taps: confirms highlighted menu option (or feeds spoon / touches pet zone!)
-    /// - 3 taps:   puts pet to sleep / wakes pet up!
-    /// - 4+ taps:  launches Hands-Free AI Voice Question mode!
+    /// The pet reacts to every tap at once. After a 0.30 s pause the number of taps decides what follows:
+    /// - 1-2 taps: strokes the touched body part
+    /// - 3 taps:   puts the pet to sleep / wakes it up
+    /// - 4+ taps:  starts a voice question
+    /// While feeding, each tap is one spoonful, so quick tapping cannot start sleep or a question.
     private func registerTap(zone: PetTouchZone?) {
+        if viewModel.isFeedingMode {
+            cancelPendingTaps()
+            viewModel.tapSpoonFeed()
+            return
+        }
         pendingTapWork?.cancel()
         pendingTapCount += 1
         if let z = zone {
             pendingTapZone = z
         }
+        viewModel.pokePet(zone)
 
-        // Instant tactile & visual squish feedback on every tap so 0ms lag is felt!
-        if pendingTapCount == 1 && viewModel.isFeedingMode {
-            // In spoon-feeding mode, feed immediately on tap 1 while still counting toward 3x/4x!
-            viewModel.tapSpoonFeed()
-        } else {
-            viewModel.playHaptic("click")
-        }
-
-        // If user already reached 4 taps, fire AI Voice Agent immediately without waiting!
         if pendingTapCount >= 4 {
-            let z = pendingTapZone
-            let count = pendingTapCount
-            cancelPendingTaps()
-            viewModel.handleResolvedTapBurst(
-                tapCount: count,
-                zone: z,
-                onResetMenuToPet: { selectDockAction(.pet) }
-            )
+            resolvePendingTaps()
             return
         }
-
-        let capturedFirstFeedAlreadyRan = viewModel.isFeedingMode
-        let work = DispatchWorkItem {
-            let finalCount = pendingTapCount
-            let finalZone = pendingTapZone
-            pendingTapCount = 0
-            pendingTapZone = nil
-            pendingTapWork = nil
-
-            // If 1 tap already fed a spoonful above, don't double-feed
-            if capturedFirstFeedAlreadyRan && finalCount < 3 {
-                if finalCount == 2 {
-                    viewModel.tapSpoonFeed()
-                }
-                return
-            }
-
-            viewModel.handleResolvedTapBurst(
-                tapCount: finalCount,
-                zone: finalZone,
-                onResetMenuToPet: { selectDockAction(.pet) }
-            )
-        }
+        let work = DispatchWorkItem { resolvePendingTaps() }
         pendingTapWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
     }
 
-    @ViewBuilder
-    private var oledEdgeFeatherOverlay: some View {
-        ZStack {
-            VStack {
-                LinearGradient(gradient: Gradient(colors: [.black, .clear]), startPoint: .top, endPoint: .bottom)
-                    .frame(height: 15)
-                Spacer()
-                LinearGradient(gradient: Gradient(colors: [.clear, .black]), startPoint: .top, endPoint: .bottom)
-                    .frame(height: 15)
-            }
-            HStack {
-                LinearGradient(gradient: Gradient(colors: [.black, .clear]), startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 15)
-                Spacer()
-                LinearGradient(gradient: Gradient(colors: [.clear, .black]), startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 15)
-            }
-        }
-        .edgesIgnoringSafeArea(.all)
-        .allowsHitTesting(false)
+    private func resolvePendingTaps() {
+        let count = pendingTapCount
+        let zone = pendingTapZone
+        cancelPendingTaps()
+        guard count > 0 else { return }
+        viewModel.handleResolvedTapBurst(
+            tapCount: count,
+            zone: zone,
+            onResetMenuToPet: { selectDockAction(.pet) }
+        )
     }
 
     @ViewBuilder
     private func kawaiiRoomBody(width: CGFloat, height: CGFloat) -> some View {
-        let petSize = min(height * 0.70, 96)
+        let layout = WatchStageLayout(width: Double(width), height: Double(height))
+        let petSize = CGFloat(layout.petSize)
+        let petScale = CGFloat(layout.fittedPetScale(Double(viewModel.petScale)))
 
         VStack(spacing: 0) {
-            if viewModel.isFeedingMode {
-                feedingProgressHeader(width: width)
-            } else {
-                HStack(spacing: 8) {
-                    // Live Wi-Fi + AI status dot: bright mint-green = Wi-Fi & AI online, cyan = Wi-Fi online, soft pink = offline
-                    Circle()
-                        .fill(
-                            (viewModel.wifiReachable == true && viewModel.aiConfig.isConfiguredForOnline)
-                                ? Color(red: 0.45, green: 0.98, blue: 0.74)
-                                : (viewModel.wifiReachable == true
-                                    ? Color(red: 0.48, green: 0.86, blue: 1.0)
-                                    : Color(red: 1.0, green: 0.58, blue: 0.76).opacity(0.45))
-                        )
-                        .frame(width: 5.5, height: 5.5)
-                    Spacer()
-                    CuteStatBar(value: viewModel.petState.hunger, tint: Color(red: 1.0, green: 0.58, blue: 0.76))
-                    CuteStatBar(value: viewModel.petState.happiness, tint: Color(red: 1.0, green: 0.48, blue: 0.70))
-                    CuteStatBar(value: viewModel.petState.energy, tint: Color(red: 1.0, green: 0.86, blue: 0.52))
-                    CuteStatBar(value: viewModel.petState.hygiene, tint: Color(red: 0.64, green: 0.90, blue: 1.0))
-                    Spacer()
+            ZStack {
+                if viewModel.isFeedingMode {
+                    feedingProgressHeader(width: width)
+                } else {
+                    HStack(spacing: 8) {
+                        // Live Wi-Fi + AI status dot: bright mint-green = Wi-Fi & AI online, cyan = Wi-Fi online, soft pink = offline
+                        Circle()
+                            .fill(
+                                (viewModel.wifiReachable == true && viewModel.aiConfig.isConfiguredForOnline)
+                                    ? Color(red: 0.45, green: 0.98, blue: 0.74)
+                                    : (viewModel.wifiReachable == true
+                                        ? Color(red: 0.48, green: 0.86, blue: 1.0)
+                                        : Color(red: 1.0, green: 0.58, blue: 0.76).opacity(0.45))
+                            )
+                            .frame(width: 5.5, height: 5.5)
+                        Spacer()
+                        CuteStatBar(value: viewModel.petState.hunger, tint: Color(red: 1.0, green: 0.58, blue: 0.76))
+                        CuteStatBar(value: viewModel.petState.happiness, tint: Color(red: 1.0, green: 0.48, blue: 0.70))
+                        CuteStatBar(value: viewModel.petState.energy, tint: Color(red: 1.0, green: 0.86, blue: 0.52))
+                        CuteStatBar(value: viewModel.petState.hygiene, tint: Color(red: 0.64, green: 0.90, blue: 1.0))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
             }
+            .frame(width: width, height: CGFloat(WatchStageLayout.headerHeight))
+            .zIndex(1)
 
             ZStack {
                 Color.clear
@@ -342,28 +356,37 @@ struct WatchMainView: View {
                         isTalkingOpen: viewModel.isTalkingMouthOpen,
                         size: petSize
                     )
+                    // The touch zones above handle taps. In feeding mode there are none, and the picture would swallow them.
+                    .allowsHitTesting(false)
+                    // Slow breathing. The feet stay on the floor and only the body moves.
                     .scaleEffect(
-                        x: viewModel.petScale * viewModel.petSquashX,
-                        y: viewModel.petScale * viewModel.petSquashY
+                        x: viewModel.breathPhase ? 1.018 : 0.992,
+                        y: viewModel.breathPhase ? 0.984 : (viewModel.petState.isSleeping ? 1.045 : 1.018),
+                        anchor: .bottom
                     )
-                    .rotationEffect(.degrees(viewModel.petTiltAngle))
-                    .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX, y: viewModel.petBounceY - 2.0)
-                    .animation(.interpolatingSpring(stiffness: 230, damping: 16), value: viewModel.petTiltAngle)
-                    .animation(.interpolatingSpring(stiffness: 240, damping: 17), value: viewModel.petSquashX)
-                    .animation(.interpolatingSpring(stiffness: 240, damping: 17), value: viewModel.petSquashY)
-                    .animation(.interpolatingSpring(stiffness: 210, damping: 16), value: viewModel.petBounceY)
-                    .animation(.easeOut(duration: 0.16), value: viewModel.tiltOffsetX)
-                    .animation(.easeInOut(duration: 0.34), value: viewModel.petOffsetX)
-                    .animation(.spring(response: 0.30, dampingFraction: 0.62), value: viewModel.petScale)
+                    .animation(.easeInOut(duration: 0.95), value: viewModel.breathPhase)
+                    .scaleEffect(
+                        x: petScale * CGFloat(viewModel.pose.squashX),
+                        y: petScale * CGFloat(viewModel.pose.squashY),
+                        anchor: .bottom
+                    )
+                    .rotationEffect(.degrees(viewModel.pose.tilt), anchor: .bottom)
+                    .offset(y: CGFloat(viewModel.pose.bounceY) + (viewModel.isTalkingMouthOpen ? -1.5 : 0.0))
+                    .animation(.interpolatingSpring(stiffness: 210, damping: 15), value: viewModel.pose)
+                    .animation(.spring(response: 0.34, dampingFraction: 0.62), value: viewModel.petScale)
+                    .animation(.easeOut(duration: 0.12), value: viewModel.isTalkingMouthOpen)
+                    .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX)
+                    .animation(.easeOut(duration: 0.22), value: viewModel.tiltOffsetX)
+                    .animation(.easeInOut(duration: 0.85), value: viewModel.petOffsetX)
 
                     if let zone = viewModel.requestedTouchZone, !viewModel.isFeedingMode {
                         requestedZoneHighlight(zone: zone, petSize: petSize)
-                            .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX, y: viewModel.petBounceY - 2.0)
+                            .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX)
                     }
 
                     if !viewModel.isFeedingMode {
                         petTouchZonesOverlay(petSize: petSize)
-                            .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX, y: viewModel.petBounceY - 2.0)
+                            .offset(x: viewModel.petOffsetX + viewModel.tiltOffsetX)
                     }
 
                     if viewModel.isFeedingMode {
@@ -413,6 +436,7 @@ struct WatchMainView: View {
                                     .fill(Color(red: 0.42, green: 0.90, blue: 1.0).opacity(viewModel.breathPhase ? 0.28 : 0.12))
                             )
                             .contentShape(Rectangle())
+                            .accessibilityIdentifier("poop")
                             .onTapGesture {
                                 viewModel.cleanPoopAndBubbleWash()
                             }
@@ -422,15 +446,29 @@ struct WatchMainView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
+            .frame(width: width, height: CGFloat(layout.stageHeight))
             .contentShape(Rectangle())
 
-            if viewModel.isFeedingMode {
-                feedingBottomStrip
-            } else {
-                bottomIconBar(width: width)
+            ZStack {
+                if viewModel.isFeedingMode {
+                    feedingBottomStrip
+                } else {
+                    WatchDockView(
+                        layout: layout,
+                        position: dockPosition,
+                        selected: selectedAction,
+                        isAwake: isDockExpanded,
+                        onScroll: { action in
+                            viewModel.playHaptic("click")
+                            selectDockAction(action)
+                        },
+                        onActivate: activateDockAction,
+                        onTouch: { dockAwakeTicks = 5 }
+                    )
+                }
             }
+            .frame(width: width, height: CGFloat(layout.dockTouchHeight))
+            .zIndex(1)
         }
     }
 
@@ -492,66 +530,18 @@ struct WatchMainView: View {
                         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: filled)
                 }
             }
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 15))
-                .foregroundColor(Color.white.opacity(0.55))
-                .onTapGesture {
-                    viewModel.cancelSpoonFeeding()
-                }
+            Button(action: { viewModel.cancelSpoonFeeding() }) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundColor(Color.white.opacity(0.70))
+                    .frame(width: 44, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Zakończ karmienie"))
+            .accessibilityIdentifier("feeding.close")
         }
         .padding(.bottom, 7)
-    }
-
-    @ViewBuilder
-    private func bottomIconBar(width: CGFloat) -> some View {
-        let actions = WatchCarouselAction.allCases
-        let first = min(max(0, selectedAction.rawValue - 1), actions.count - 3)
-        HStack(spacing: 0) {
-            ForEach(Array(actions[first..<(first + 3)])) { item in
-                Button {
-                    cancelPendingTaps()
-                    selectDockAction(item)
-                    viewModel.triggerCarouselAction(item)
-                } label: {
-                    ZStack {
-                        if item == selectedAction {
-                            Circle()
-                                .fill(Color.pink.opacity(0.35))
-                                .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
-                                .frame(width: 28, height: 28)
-                        }
-                        KawaiiIconView(kawaiiIconKind(for: item), size: item == selectedAction ? 21 : 16)
-                    }
-                    .frame(width: (width - 4) / 3, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(item.titlePL))
-            }
-        }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 2)
-        .background(
-            Capsule()
-                .fill(Color.white.opacity(isDockExpanded ? 0.11 : 0.05))
-        )
-        .zIndex(1)
-        .opacity(isDockExpanded ? 1.0 : 0.56)
-        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: isDockExpanded)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 18)
-                .onEnded { val in
-                    dockAwakeTicks = 5
-                    guard abs(val.translation.width) > abs(val.translation.height) else { return }
-                    let step = val.translation.width > 0 ? 1 : -1
-                    let nextIdx = max(0, min(actionCount - 1, selectedAction.rawValue + step))
-                    if let nextAction = WatchCarouselAction(rawValue: nextIdx) {
-                        viewModel.playHaptic("click")
-                        selectDockAction(nextAction)
-                    }
-                }
-        )
-        .padding(.bottom, 5)
     }
 
     private var isDockExpanded: Bool {
@@ -586,15 +576,13 @@ struct WatchMainView: View {
                     Circle()
                         .stroke(Color.white.opacity(0.45), lineWidth: 1.0)
                 )
-            KawaiiIconView(kawaiiIconKind(for: action), size: 13)
+            KawaiiIconView(action.iconKind, size: 13)
         }
-        .offset(x: petSize * 0.42, y: -petSize * 0.34 + bob)
-        .animation(.easeInOut(duration: 0.65), value: viewModel.breathPhase)
+        .frame(width: 40, height: 38)
         .contentShape(Rectangle())
-        .onTapGesture {
-            cancelPendingTaps()
-            viewModel.triggerCarouselAction(action)
-        }
+        .onTapGesture { activateDockAction(action) }
+        .offset(x: petSize * 0.46, y: -petSize * 0.30 + bob)
+        .animation(.easeInOut(duration: 0.65), value: viewModel.breathPhase)
     }
 
     /// WatchOS 8 native touch-zone grid + continuous 60-FPS finger rubbing gesture!
@@ -626,11 +614,12 @@ struct WatchMainView: View {
                 .onChanged { val in
                     cancelPendingTaps()
                     viewModel.rubPet(
+                        startX: val.startLocation.x,
+                        startY: val.startLocation.y,
                         locationX: val.location.x,
                         locationY: val.location.y,
                         translationX: val.translation.width,
                         translationY: val.translation.height,
-                        startY: val.startLocation.y,
                         petSize: petSize
                     )
                 }
@@ -676,18 +665,6 @@ struct WatchMainView: View {
         case .rightEar: return CGPoint(x: petSize * 0.22, y: -petSize * 0.28)
         case .nose:     return CGPoint(x: 0.0, y: petSize * 0.04)
         case .tummy:    return CGPoint(x: 0.0, y: petSize * 0.26)
-        }
-    }
-
-    private func kawaiiIconKind(for action: WatchCarouselAction) -> KawaiiIconKind {
-        switch action {
-        case .pet: return .heart
-        case .feed: return .apple
-        case .miniGame: return .die
-        case .story: return .book
-        case .chat: return .mic
-        case .clean: return .bubble
-        case .settings: return .gear
         }
     }
 

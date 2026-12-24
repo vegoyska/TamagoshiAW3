@@ -82,6 +82,8 @@ public enum PetVisualAnimation: String, Equatable {
     case scratchRightEar
     case sneezing
     case dizzy
+    case loving
+    case yawning
 }
 
 public enum PetMood: String, Codable, Equatable {
@@ -615,7 +617,7 @@ public enum WatchCarouselAction: Int, CaseIterable, Identifiable {
         case .story: return "Bajka"
         case .chat: return "Zapytaj"
         case .clean: return "Kąpiel"
-        case .settings: return "AI/Wi-Fi"
+        case .settings: return "Ustawienia"
         }
     }
 

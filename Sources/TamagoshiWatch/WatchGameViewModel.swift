@@ -74,6 +74,7 @@ private final class WatchVoiceRecorder: NSObject {
     private var lastVoiceAt: Date = Date()
     private var onLevel: ((CGFloat) -> Void)?
     private var onFinish: ((Data?) -> Void)?
+    private var startToken: Int = 0
 
     func start(
         maxDuration: TimeInterval = 5.5,
@@ -83,11 +84,13 @@ private final class WatchVoiceRecorder: NSObject {
         stopInternal(deliverResult: false)
         self.onLevel = onLevel
         self.onFinish = onFinish
+        startToken += 1
+        let token = startToken
 
         let session = AVAudioSession.sharedInstance()
         session.requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.startToken == token else { return }
                 guard granted else {
                     self.finishWith(data: nil)
                     return
@@ -128,6 +131,12 @@ private final class WatchVoiceRecorder: NSObject {
 
     func stopNow() {
         stopInternal(deliverResult: true)
+    }
+
+    /// Drops the recording and reports nothing, also when the permission question is still open.
+    func cancel() {
+        startToken += 1
+        stopInternal(deliverResult: false)
     }
 
     private func pollMeters(maxDuration: TimeInterval) {
@@ -254,8 +263,11 @@ private final class WatchBlowDetector {
             ]
             let rec = try AVAudioRecorder(url: url, settings: settings)
             rec.isMeteringEnabled = true
-            guard rec.prepareToRecord(), rec.record() else { return }
             recorder = rec
+            guard rec.prepareToRecord(), rec.record() else {
+                stop()
+                return
+            }
             loudTicks = 0
             startedAt = Date()
             timer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
@@ -292,9 +304,10 @@ private final class WatchBlowDetector {
     func stop() {
         timer?.invalidate()
         timer = nil
-        recorder?.stop()
-        recorder = nil
         onBlow = nil
+        guard let active = recorder else { return }
+        active.stop()
+        recorder = nil
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? session.setActive(true)
@@ -317,7 +330,6 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     @Published public var floatingEffect: FloatingEffectKind = .none
     @Published public var effectPulse: Bool = false
     @Published public var petOffsetX: CGFloat = 0.0
-    @Published public var petBounceY: CGFloat = 0.0
     @Published public var petScale: CGFloat = 1.0
     @Published public var voicePhase: VoiceInteractionPhase = .idle
     @Published public var micLevel: CGFloat = 0.0
@@ -333,10 +345,8 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     // Subtle real-time tilt offset from CoreMotion accelerometer
     @Published public var tiltOffsetX: CGFloat = 0.0
 
-    // Continuous smooth 60-FPS plush 3D squash/stretch & head-wiggle channels (zero choppy frame jumps!)
-    @Published public var petTiltAngle: Double = 0.0
-    @Published public var petSquashX: CGFloat = 1.0
-    @Published public var petSquashY: CGFloat = 1.0
+    // Whole-body pose (tilt, squash, bounce). One value, so each movement is one screen update.
+    @Published public private(set) var pose: PetPose = .neutral
     @Published public var breathPhase: Bool = false
 
     // Live Watch Wi-Fi reachability indicator (green when standalone 2.4 GHz Wi-Fi is online!)
@@ -354,8 +364,15 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     private let motionManager = WatchMotionSensorManager()
     private let blowDetector = WatchBlowDetector()
     private var motionClassifier = WatchMotionClassifier()
-    private var wiggleGeneration: Int = 0
-    private var isWigglingActive: Bool = false
+    private var motionGeneration: Int = 0
+    private var voiceGeneration: Int = 0
+    private var feedingGeneration: Int = 0
+    private var ticker: Timer?
+    private var isRubbing: Bool = false
+    private var rubStartedAt: Date = .distantPast
+    private var lastRubAt: Date = .distantPast
+    private var nextIdleGesture: Int = 0
+    private var rubbedZone: PetTouchZone?
     private var postMealPoopWork: DispatchWorkItem?
     private var lastRubSoundAt: Date = .distantPast
     private var nextStoryIndex: Int = 0
@@ -400,27 +417,49 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         syncManager.requestConfigFromPhone(completion: nil)
         syncManager.pushPetStateToPhone(loadedState)
         wireSpeechLipSync()
+        SpeechHelper.shared.prewarmEffects()
         ensureStayAwakeSession()
         refreshWiFiConnectivity()
+    }
+
+    /// Writes a published value only when it changes. An unchanged write would still redraw the whole screen.
+    private func assign<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<WatchGameViewModel, Value>, _ value: Value) {
+        if self[keyPath: keyPath] != value {
+            self[keyPath: keyPath] = value
+        }
+    }
+
+    /// The one-second heartbeat lives here and not in the view: a timer stored in a view starts again
+    /// on every redraw, so frequent sensor updates could stop it from ever firing.
+    public func startTicking() {
+        guard ticker == nil else { return }
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.tickAnimationAndTime()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        ticker = timer
+    }
+
+    public func stopTicking() {
+        ticker?.invalidate()
+        ticker = nil
+        PetPersistence.saveState(petState)
     }
 
     private func wireSpeechLipSync() {
         SpeechHelper.shared.onMouthOpenChanged = { [weak self] isOpen in
             Task { @MainActor in
                 guard let self = self else { return }
-                self.isTalkingMouthOpen = isOpen
-                if isOpen && !self.isWigglingActive && !self.petState.isSleeping {
-                    self.petBounceY = -2.2
-                } else if !isOpen && !self.isWigglingActive {
-                    self.petBounceY = 0.0
-                }
+                self.assign(\.isTalkingMouthOpen, isOpen)
             }
         }
         SpeechHelper.shared.onSpeakingActiveChanged = { [weak self] active in
             Task { @MainActor in
-                self?.isSpeakingActive = active
+                self?.assign(\.isSpeakingActive, active)
                 if !active {
-                    self?.isTalkingMouthOpen = false
+                    self?.assign(\.isTalkingMouthOpen, false)
                 }
             }
         }
@@ -453,14 +492,14 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         motionManager.stop()
         motionClassifier = WatchMotionClassifier()
         blowDetector.stop()
-        tiltOffsetX = 0.0
+        assign(\.tiltOffsetX, 0.0)
     }
 
     private func handleMotionSample(gx: Double, gy: Double, ax: Double, ay: Double, az: Double) {
         guard presentedSheet == nil,
               voicePhase == .idle, !isFeedingMode,
               !petState.isHibernating else {
-            tiltOffsetX = 0.0
+            assign(\.tiltOffsetX, 0.0)
             return
         }
 
@@ -468,12 +507,15 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         let aligned = WatchMotionClassifier.screenAlignedGravity(gx: gx, gy: gy, orientation: orient)
         if !petState.isSleeping && requestedTouchZone == nil {
             let targetTilt = CGFloat(max(-14.0, min(14.0, aligned.horizontal * 16.0)))
-            tiltOffsetX = tiltOffsetX * 0.7 + targetTilt * 0.3
+            let nextTilt = tiltOffsetX * 0.7 + targetTilt * 0.3
+            if abs(nextTilt - tiltOffsetX) >= 0.35 {
+                tiltOffsetX = nextTilt
+            }
             if abs(aligned.horizontal) > 0.40 && fingerTrailOffset == nil {
-                gazeDirection = aligned.horizontal > 0 ? 1 : -1
+                assign(\.gazeDirection, aligned.horizontal > 0 ? 1 : -1)
             }
         } else {
-            tiltOffsetX = 0.0
+            assign(\.tiltOffsetX, 0.0)
         }
 
         guard let event = motionClassifier.processSample(
@@ -654,63 +696,55 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
 
     public func tickAnimationAndTime() {
         tickCounter += 1
-        spriteFrame = (spriteFrame + 1) % 2
-        breathPhase.toggle()
-
-        // Smooth living plush breathing when not in a rapid wiggle
-        if !isWigglingActive && !isFeedingMode {
-            petSquashX = breathPhase ? 1.025 : 0.985
-            petSquashY = breathPhase ? 0.980 : 1.025
-        }
 
         var updated = petState
         TamagoshiEngine.advanceTime(state: &updated, now: Date())
-        if updated != petState {
-            petState = updated
+        assign(\.petState, updated)
+        if tickCounter % 30 == 0 {
             PetPersistence.saveState(updated)
         }
+        // A game or the settings cover the pet, so nothing else has to move.
+        guard presentedSheet == nil else { return }
+
+        spriteFrame = (spriteFrame + 1) % 2
+        breathPhase.toggle()
 
         if petState.isSleeping {
-            visualAnimation = .sleeping
-            floatingEffect = .sleepZzz
-            petOffsetX = 0.0
-            petBounceY = (spriteFrame == 0) ? 0.0 : 2.0
-            petScale = 1.0
+            assign(\.visualAnimation, .sleeping)
+            assign(\.floatingEffect, .sleepZzz)
+            assign(\.petOffsetX, 0.0)
+            assign(\.petScale, 1.0)
             effectPulse.toggle()
             return
         }
 
-        // Active reaction animation countdown
+        if isRubbing {
+            // The system can take a touch away without telling us, so do not wait for the finger forever.
+            if Date().timeIntervalSince(lastRubAt) > 2.5 {
+                endRubPet()
+            }
+            return
+        }
+
+        // Active reaction countdown
         if animTicksRemaining > 0 {
             animTicksRemaining -= 1
             effectPulse.toggle()
-            if visualAnimation == .knocking {
-                // Playful knock-knock motion & double haptic tap on glass!
-                petBounceY = (animTicksRemaining % 2 == 0) ? -4.0 : 2.0
-                if animTicksRemaining == 5 || animTicksRemaining == 3 {
-                    playHaptic("click")
-                }
-            } else if visualAnimation == .hugging || visualAnimation == .petting || visualAnimation == .sendingHearts || visualAnimation == .scratchLeftEar || visualAnimation == .scratchRightEar {
-                petBounceY = (animTicksRemaining % 2 == 0) ? -6.0 : 0.0
-            } else if visualAnimation == .sneezing {
-                petBounceY = (animTicksRemaining % 2 == 0) ? -5.0 : 4.0
-            } else if visualAnimation == .eating || visualAnimation == .bathing {
-                petBounceY = (animTicksRemaining % 2 == 0) ? -3.0 : 1.0
+            if visualAnimation == .knocking && animTicksRemaining == 1 {
+                playHaptic("click")
             }
-
             if animTicksRemaining == 0 {
-                visualAnimation = .idle
-                floatingEffect = .none
-                petBounceY = 0.0
-                petScale = 1.0
+                assign(\.visualAnimation, .idle)
+                assign(\.floatingEffect, .none)
+                assign(\.petScale, isFeedingMode ? 1.06 : 1.0)
             }
             return
         }
 
-        // Auto-exit spoon-feeding mode gently if child pauses for >14s
+        // Auto-exit spoon-feeding mode gently if the child pauses
         if isFeedingMode {
-            petOffsetX = 0.0
-            gazeDirection = spoonAtMouth ? 0 : 1 // Pet looks eagerly right at the spoon!
+            assign(\.petOffsetX, 0.0)
+            assign(\.gazeDirection, spoonAtMouth ? 0 : 1) // Pet looks eagerly right at the spoon!
             feedingIdleTicks += 1
             if feedingIdleTicks >= 22 {
                 cancelSpoonFeeding()
@@ -719,37 +753,32 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         }
 
         // Occasional living eye-gaze curiosity while awake & idle
-        if fingerTrailOffset == nil {
-            if tickCounter % 7 == 0 {
-                gazeDirection = (walkDirection > 0) ? 1 : -1
-            } else if tickCounter % 4 == 0 {
-                gazeDirection = 0
-            }
+        if tickCounter % 7 == 0 {
+            assign(\.gazeDirection, (walkDirection > 0) ? 1 : -1)
+        } else if tickCounter % 4 == 0 {
+            assign(\.gazeDirection, 0)
         }
 
-        // Spontaneous cute behavior while idle!
         idleTicksSinceInteraction += 1
 
-        // Gentle walking around the pastel room (stay centered while asking for a specific ear/nose scratch!)
-        if requestedTouchZone == nil && petState.stage != .egg && !petState.isHibernating && tickCounter % 2 == 0 {
-            let nextX = petOffsetX + (walkDirection * 5.0)
-            if nextX > 22.0 {
-                walkDirection = -1.0
-            } else if nextX < -22.0 {
-                walkDirection = 1.0
+        // Gentle walking around the room (stay centered while asking for a specific scratch!)
+        if requestedTouchZone != nil {
+            assign(\.petOffsetX, 0.0)
+        } else if petState.stage != .egg && !petState.isHibernating && tickCounter % 2 == 0 {
+            let nextX = petOffsetX + (walkDirection * 6.0)
+            if abs(nextX) > 20.0 {
+                walkDirection = -walkDirection
             } else {
                 petOffsetX = nextX
             }
-            petBounceY = (spriteFrame == 0) ? -2.0 : 0.0
-        } else if requestedTouchZone != nil {
-            petOffsetX = 0.0
         }
 
-        // Cute blinking every ~6 seconds
-        if tickCounter % 10 == 0 {
-            visualAnimation = .blinking
-        } else {
-            visualAnimation = .idle
+        if !petState.isHibernating {
+            if voicePhase == .idle && requestedTouchZone == nil && !isSpeakingActive && idleTicksSinceInteraction % 8 == 5 {
+                playIdleGesture()
+            } else if tickCounter % 4 == 0 {
+                blinkOnce()
+            }
         }
 
         // Every ~15 seconds (24 ticks * 0.65s) of idle, ask the child for an interactive touch (ear/nose/tummy), knock, or send hearts!
@@ -800,6 +829,32 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         }
     }
 
+    private func blinkOnce() {
+        guard visualAnimation == .idle else { return }
+        visualAnimation = .blinking
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            if self?.visualAnimation == .blinking {
+                self?.visualAnimation = .idle
+            }
+        }
+    }
+
+    /// Small signs of life between interactions: a tired pet yawns, a rested one hops or looks around.
+    private func playIdleGesture() {
+        if petState.stage != .egg && petState.energy < 35.0 {
+            visualAnimation = .yawning
+            animTicksRemaining = 2
+            playMotion(.reaction(.yawning))
+            return
+        }
+        switch nextIdleGesture % 3 {
+        case 0: playMotion(.curiousTilt(left: true))
+        case 1: playMotion(.hop)
+        default: playMotion(.curiousTilt(left: false))
+        }
+        nextIdleGesture += 1
+    }
+
     private func askForTouchZone(_ zone: PetTouchZone) {
         requestedTouchZone = zone
         petOffsetX = 0.0
@@ -832,139 +887,99 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     ) {
         visualAnimation = anim
         floatingEffect = effect
-        animTicksRemaining = ticks
+        // Ticks are one second long. Short reactions end with their movement and sound, long ones (stories) stay.
+        animTicksRemaining = ticks > 8 ? ticks : max(2, (ticks + 1) / 2)
         petScale = scale
         effectPulse.toggle()
-        startSmoothReactionWiggle(for: anim)
+        playMotion(.reaction(anim))
     }
 
-    /// Drives silky-smooth 60-FPS SwiftUI spring oscillations (9 Hz) during scratching, tickling, sneezing & hugging!
-    private func startSmoothReactionWiggle(for anim: PetVisualAnimation) {
-        wiggleGeneration += 1
-        let gen = wiggleGeneration
-
-        let totalSteps: Int
-        let baseAngle: Double
-        let swingAngle: Double
-        switch anim {
-        case .scratchLeftEar:
-            totalSteps = 10
-            baseAngle = -8.0
-            swingAngle = 4.5
-        case .scratchRightEar:
-            totalSteps = 10
-            baseAngle = 8.0
-            swingAngle = 4.5
-        case .petting, .hugging, .dizzy:
-            totalSteps = 10
-            baseAngle = 0.0
-            swingAngle = 7.5
-        case .sneezing:
-            isWigglingActive = true
-            petTiltAngle = -6.0
-            petSquashX = 0.93
-            petSquashY = 1.09
-            petBounceY = -5.0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-                guard let self = self, self.wiggleGeneration == gen else { return }
-                self.petTiltAngle = 5.0
-                self.petSquashX = 1.10
-                self.petSquashY = 0.90
-                self.petBounceY = 5.0
+    /// Plays a body-language script. A newer movement always replaces the older one.
+    private func playMotion(_ motion: PetMotion) {
+        motionGeneration += 1
+        let generation = motionGeneration
+        for frame in motion.keyframes {
+            if frame.time <= 0.0 {
+                pose = frame.pose
+                continue
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-                guard let self = self, self.wiggleGeneration == gen else { return }
-                self.isWigglingActive = false
-                self.petTiltAngle = 0.0
-                self.petSquashX = 1.0
-                self.petSquashY = 1.0
-                self.petBounceY = 0.0
-            }
-            return
-        default:
-            isWigglingActive = false
-            petTiltAngle = 0.0
-            return
-        }
-
-        isWigglingActive = true
-        for step in 1...totalSteps {
-            let delay = Double(step) * 0.11
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self = self, self.wiggleGeneration == gen else { return }
-                if step >= totalSteps || self.animTicksRemaining == 0 {
-                    self.isWigglingActive = false
-                    self.petTiltAngle = 0.0
-                    self.petSquashX = 1.0
-                    self.petSquashY = 1.0
-                    self.petBounceY = 0.0
-                    return
-                }
-                let even = (step % 2 == 0)
-                let dir: Double = even ? 1.0 : -1.0
-                self.petTiltAngle = baseAngle + dir * swingAngle
-                self.petSquashX = even ? 1.05 : 0.96
-                self.petSquashY = even ? 0.96 : 1.05
-                self.petBounceY = even ? -4.5 : 0.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + frame.time) { [weak self] in
+                guard let self = self, self.motionGeneration == generation else { return }
+                self.pose = frame.pose
             }
         }
     }
 
-    /// Real-time 60-FPS 2D Mochi/Origami elastic direct-manipulation physics + finger sparkle trail!
+    /// Instant answer to a touch, before we know if it is the first tap of a double or triple tap.
+    public func pokePet(_ zone: PetTouchZone?) {
+        idleTicksSinceInteraction = 0
+        playHaptic("click")
+        playMotion(.poke(zone))
+    }
+
+    /// The pet stretches after the finger like soft mochi, looks at it, and melts when rubbed for longer.
     public func rubPet(
+        startX: CGFloat,
+        startY: CGFloat,
         locationX: CGFloat,
         locationY: CGFloat,
         translationX: CGFloat,
         translationY: CGFloat,
-        startY: CGFloat,
         petSize: CGFloat
     ) {
         guard !isFeedingMode, voicePhase == .idle, !petState.isSleeping, !petState.isHibernating else { return }
+        let now = Date()
         idleTicksSinceInteraction = 0
-        let clampedX = max(-26.0, min(26.0, translationX))
-        let clampedY = max(-22.0, min(22.0, translationY))
-        petTiltAngle = Double(clampedX) * 0.52
+        lastRubAt = now
+        if !isRubbing {
+            isRubbing = true
+            rubStartedAt = now
+            motionGeneration += 1
+            petOffsetX = 0.0
+        }
+        assign(\.pose, PetPose.following(translationX: Double(translationX), translationY: Double(translationY)))
 
-        // 2D elastic mochi deformation: pulling up stretches taller, pushing down squishes chubby & wide!
-        let stretchY = 1.0 - (clampedY / 160.0)
-        let stretchX = 1.0 + (clampedY / 190.0) + abs(clampedX) / 420.0
-        petSquashX = max(0.88, min(1.14, stretchX))
-        petSquashY = max(0.88, min(1.14, stretchY))
-
-        // Eyes follow the child's fingertip!
         let relX = locationX - (petSize * 0.5)
-        gazeDirection = relX < -10 ? -1 : (relX > 10 ? 1 : 0)
+        assign(\.gazeDirection, relX < -10 ? -1 : (relX > 10 ? 1 : 0))
         fingerTrailOffset = CGPoint(
             x: max(-petSize * 0.45, min(petSize * 0.45, relX)),
             y: max(-petSize * 0.45, min(petSize * 0.45, locationY - petSize * 0.5))
         )
 
-        visualAnimation = (startY < petSize * 0.45)
-            ? (clampedX < 0 ? .scratchLeftEar : .scratchRightEar)
-            : .petting
-        floatingEffect = .hearts
+        rubbedZone = PetTouchZone.zone(atX: Double(startX), y: Double(startY), petSize: Double(petSize))
+        let isEar = rubbedZone == .leftEar || rubbedZone == .rightEar
+        if now.timeIntervalSince(rubStartedAt) > 1.6 && petState.stage != .egg {
+            assign(\.visualAnimation, .loving)
+        } else if rubbedZone == .leftEar {
+            assign(\.visualAnimation, .scratchLeftEar)
+        } else if rubbedZone == .rightEar {
+            assign(\.visualAnimation, .scratchRightEar)
+        } else {
+            assign(\.visualAnimation, .petting)
+        }
+        assign(\.floatingEffect, .hearts)
 
-        let now = Date()
         if now.timeIntervalSince(lastRubSoundAt) >= 1.35 {
             lastRubSoundAt = now
             playHaptic("click")
-            let isEar = startY < petSize * 0.45
             SpeechHelper.shared.playEffect(isEar ? .earBliss : .giggle, enabled: aiConfig.ttsEnabled)
             effectPulse.toggle()
         }
     }
 
     public func endRubPet() {
-        guard !isFeedingMode else { return }
-        petTiltAngle = 0.0
-        petSquashX = 1.0
-        petSquashY = 1.0
-        gazeDirection = 0
+        guard isRubbing else { return }
+        isRubbing = false
         fingerTrailOffset = nil
-        if animTicksRemaining == 0 {
-            visualAnimation = .idle
-            floatingEffect = .none
+        assign(\.gazeDirection, 0)
+
+        // Rubbing the ear, nose or tummy the pet asked for counts, the same as tapping it.
+        if let zone = rubbedZone, requestedTouchZone == zone {
+            touchPetZone(zone)
+            return
         }
+        animTicksRemaining = 2
+        playMotion(.settle)
         var updated = petState
         updated.happiness = min(100.0, updated.happiness + 4.0)
         updated.xp += 2
@@ -975,6 +990,11 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     public func triggerCarouselAction(_ action: WatchCarouselAction) {
         if isFeedingMode && action != .pet && action != .feed {
             cancelSpoonFeeding()
+        }
+        // Another icon ends a voice question, so the pet never stays stuck listening or thinking.
+        if action != .chat {
+            cancelVoiceQuestion()
+            blowDetector.stop()
         }
         idleTicksSinceInteraction = 0
         var updated = petState
@@ -1002,6 +1022,13 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     public func openSettings() {
         playHaptic("click")
         presentedSheet = .settings
+    }
+
+    public func closeSettings() {
+        guard presentedSheet == .settings else { return }
+        playHaptic("click")
+        presentedSheet = nil
+        idleTicksSinceInteraction = 0
     }
 
     /// Double-tap toggles sleep <-> awake (the only manual way to sleep/wake the pet).
@@ -1058,7 +1085,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
     ) {
         switch MultiTapResolver.resolve(tapCount: tapCount) {
         case .startAIVoiceAgent:
-            guard voicePhase == .idle, !isSendingAI else { return }
+            guard voicePhase == .idle, !isSendingAI, presentedSheet == nil else { return }
             if isFeedingMode {
                 cancelSpoonFeeding()
             }
@@ -1108,8 +1135,8 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         floatingEffect = .sleepZzz
         animTicksRemaining = 0
         petOffsetX = 0.0
-        petBounceY = 0.0
         petScale = 1.0
+        playMotion(.reaction(.sleeping))
         SpeechHelper.shared.stop()
     }
 
@@ -1158,7 +1185,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             playHaptic("click")
         } else {
             applyPetAction(.hug)
-            triggerVisualReaction(.hugging, effect: .bigHugHearts, ticks: 8, scale: 1.32)
+            triggerVisualReaction(petState.stage == .egg ? .hugging : .loving, effect: .bigHugHearts, ticks: 8, scale: 1.32)
             playHeartbeatHaptic()
         }
     }
@@ -1209,7 +1236,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
 
         switch zone {
         case .leftEar:
-            triggerVisualReaction(.scratchLeftEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.14)
+            triggerVisualReaction(fulfilledRequest ? .loving : .scratchLeftEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.14)
             playHaptic("success")
             SpeechHelper.shared.playEffectAndVoiceClip(
                 .earBliss,
@@ -1220,7 +1247,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             )
 
         case .rightEar:
-            triggerVisualReaction(.scratchRightEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.14)
+            triggerVisualReaction(fulfilledRequest ? .loving : .scratchRightEar, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.14)
             playHaptic("success")
             SpeechHelper.shared.playEffectAndVoiceClip(
                 .earBliss,
@@ -1244,7 +1271,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             )
 
         case .tummy:
-            triggerVisualReaction(.petting, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.16)
+            triggerVisualReaction(fulfilledRequest ? .loving : .petting, effect: fulfilledRequest ? .bigHugHearts : .hearts, ticks: 6, scale: 1.16)
             playHaptic("success")
             SpeechHelper.shared.playEffectAndVoiceClip(
                 .giggle,
@@ -1335,6 +1362,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             PetPersistence.saveState(updated)
         }
 
+        feedingGeneration += 1
         isFeedingMode = true
         spoonAtMouth = false
         // Always give 4-5 joyful spoonfuls to reach 100%!
@@ -1352,7 +1380,8 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
 
     /// One tap during spoon-feeding sends the spoon in an arc into the pet's mouth and fills the progress bar!
     public func tapSpoonFeed() {
-        guard isFeedingMode, !spoonAtMouth else { return }
+        guard isFeedingMode, !spoonAtMouth, feedingProgress < 1.0 else { return }
+        let generation = feedingGeneration
         idleTicksSinceInteraction = 0
         feedingIdleTicks = 0
         spoonAtMouth = true
@@ -1371,7 +1400,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         PetPersistence.saveState(updated)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, self.feedingGeneration == generation else { return }
             self.spoonAtMouth = false
             if self.feedingProgress >= 1.0 && self.isFeedingMode {
                 var fullState = self.petState
@@ -1392,19 +1421,22 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
                     delaySeconds: 0.45
                 )
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) { [weak self] in
-                    self?.isFeedingMode = false
-                    self?.feedingProgress = 0.0
-                    self?.schedulePostMealPoop()
+                    guard let self = self, self.feedingGeneration == generation else { return }
+                    self.isFeedingMode = false
+                    self.feedingProgress = 0.0
+                    self.schedulePostMealPoop()
                 }
             }
         }
     }
 
     public func cancelSpoonFeeding() {
+        feedingGeneration += 1
         isFeedingMode = false
         spoonAtMouth = false
         feedingProgress = 0.0
         feedingIdleTicks = 0
+        petScale = 1.0
         syncManager.pushPetStateToPhone(petState)
     }
 
@@ -1416,12 +1448,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         petState = updated
         PetPersistence.saveState(updated)
         if animTicksRemaining == 0 && !petState.isSleeping && !isFeedingMode {
-            petBounceY = -3.0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-                if self?.animTicksRemaining == 0 {
-                    self?.petBounceY = 0.0
-                }
-            }
+            playMotion(.hop)
         }
     }
 
@@ -1631,6 +1658,9 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
         }
         idleTicksSinceInteraction = 0
         petOffsetX = 0.0
+        requestedTouchZone = nil
+        voiceGeneration += 1
+        let generation = voiceGeneration
         voicePhase = .prompting
         micLevel = 0.0
         triggerVisualReaction(.sendingHearts, effect: .stars, ticks: 12, scale: 1.14)
@@ -1642,13 +1672,27 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             enabled: aiConfig.ttsEnabled
         ) { [weak self] in
             Task { @MainActor in
-                self?.beginMicCapture()
+                self?.beginMicCapture(generation: generation)
             }
+        }
+        // Another sound can cut the prompt off, and then its end is never reported. Start listening anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+            self?.beginMicCapture(generation: generation)
         }
     }
 
-    private func beginMicCapture() {
-        guard voicePhase == .prompting else { return }
+    /// Ends a voice question at any point. A late recording or answer is then ignored.
+    private func cancelVoiceQuestion() {
+        guard voicePhase != .idle else { return }
+        voiceGeneration += 1
+        voiceRecorder.cancel()
+        SpeechHelper.shared.stop()
+        voicePhase = .idle
+        micLevel = 0.0
+    }
+
+    private func beginMicCapture(generation: Int) {
+        guard voicePhase == .prompting, voiceGeneration == generation else { return }
         voicePhase = .listening
         playHaptic("click")
 
@@ -1661,7 +1705,8 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
             },
             onFinish: { [weak self] audioData in
                 Task { @MainActor in
-                    self?.handleRecordedQuestion(audioData)
+                    guard let self = self, self.voiceGeneration == generation else { return }
+                    self.handleRecordedQuestion(audioData)
                 }
             }
         )
@@ -1691,6 +1736,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
 
         let cfg = aiConfig
         let state = petState
+        let generation = voiceGeneration
         Task {
             let result = await TamagoshiAIClient.sendAudioChat(
                 config: cfg,
@@ -1699,6 +1745,7 @@ public final class WatchGameViewModel: ObservableObject, WatchMenuTarget {
                 mimeType: "audio/mp4",
                 session: TamagoshiAIClient.directWiFiSession
             )
+            guard self.voiceGeneration == generation else { return }
             self.voicePhase = .idle
             self.aiStatus = result.status
             self.syncManager.recordWatchGeminiReply(result.geminiModel)

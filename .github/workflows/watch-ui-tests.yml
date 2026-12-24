@@ -1,0 +1,41 @@
+name: Watch UI tests
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**", "codex/**", "antigravity/**"]
+    paths: ["Sources/**", "UITests/**", "Resources/watchOS/**", ".github/workflows/watch-ui-tests.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: watch-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the test project
+        run: |
+          brew install xcodegen
+          python3 scripts/generate_xcodeproj.py
+          xcodegen generate --spec UITests/project.yml --project UITests
+      - name: Test on the watch simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d['udid'] for r, ds in sorted(json.load(sys.stdin)['devices'].items()) if 'watchOS' in r for d in ds if 'SE' in d['name']]
+          print(found[-1])")
+          xcodebuild test -project UITests/WatchUITests.xcodeproj -scheme WatchUITests \
+            -destination "id=$UDID" -resultBundlePath result.xcresult 2>&1 | tee test.log | grep -E "error:|Test Case|Executed|\*\*" || true
+          grep -q "TEST SUCCEEDED" test.log
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path result.xcresult --output-path shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-ui
+          path: |
+            shots
+            test.log
