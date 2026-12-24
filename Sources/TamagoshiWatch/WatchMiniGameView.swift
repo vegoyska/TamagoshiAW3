@@ -108,7 +108,7 @@ struct WatchMiniGameView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 20))
                         .foregroundColor(Color.white.opacity(0.75))
-                        .frame(width: 38, height: 28)
+                        .frame(width: 36, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -117,23 +117,26 @@ struct WatchMiniGameView: View {
 
                 if gameMode == .balloonPop {
                     let frac = CGFloat(max(0.0, min(1.0, balloonEngine.timeRemaining / balloonEngine.roundDuration)))
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.16))
-                            .frame(width: 64, height: 6)
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    gradient: Gradient(colors: [
-                                        Color(red: 1.0, green: 0.50, blue: 0.72),
-                                        Color(red: 1.0, green: 0.84, blue: 0.42)
-                                    ]),
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                    // Takes only the space the buttons and the score leave, so nothing is pushed off the 38 mm screen.
+                    GeometryReader { bar in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.white.opacity(0.16))
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        gradient: Gradient(colors: [
+                                            Color(red: 1.0, green: 0.50, blue: 0.72),
+                                            Color(red: 1.0, green: 0.84, blue: 0.42)
+                                        ]),
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
                                 )
-                            )
-                            .frame(width: max(4, 64 * frac), height: 6)
+                                .frame(width: max(6, bar.size.width * frac))
+                        }
                     }
+                    .frame(height: 6)
 
                     HStack(spacing: 2) {
                         KawaiiIconView(.balloonPink, size: 13)
@@ -141,8 +144,9 @@ struct WatchMiniGameView: View {
                             .font(.system(size: 12, weight: .bold, design: .rounded))
                             .foregroundColor(Color(red: 1.0, green: 0.88, blue: 0.46))
                     }
+                    .fixedSize()
                 } else {
-                    Spacer()
+                    Spacer(minLength: 0)
                     HStack(spacing: 3) {
                         ForEach(0..<memoryEngine.totalPairs, id: \.self) { idx in
                             let found = idx < memoryEngine.matchedPairs
@@ -150,9 +154,8 @@ struct WatchMiniGameView: View {
                                 .opacity(found ? 1.0 : 0.25)
                         }
                     }
+                    Spacer(minLength: 0)
                 }
-
-                Spacer()
 
                 // 1-tap toggle between Balloon Pop (🎈) and Memory Cards (🃏)!
                 ZStack {
@@ -161,7 +164,7 @@ struct WatchMiniGameView: View {
                         .frame(width: 32, height: 22)
                     KawaiiIconView(gameMode == .balloonPop ? .flower : .balloonPink, size: 15)
                 }
-                .frame(width: 40, height: 28)
+                .frame(width: 36, height: 28)
                 .accessibilityIdentifier("game.switch")
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -348,6 +351,8 @@ struct WatchMiniGameView: View {
         .scaleEffect(isShown ? 1.02 : 0.96)
         .animation(.spring(response: 0.26, dampingFraction: 0.70), value: isShown)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("card.\(index)")
         .onTapGesture {
             handleMemoryCardTap(at: index)
         }

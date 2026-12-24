@@ -27,9 +27,8 @@ final class WatchUITests: XCTestCase {
     private func tapContent(x: CGFloat, y: CGFloat) {
         let screen = app.frame
         let left = (screen.width - 136) / 2
-        let top = (screen.height - 170) / 2
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: left + y, dy: top + 170 - x)).tap()
+            .withOffset(CGVector(dx: left + y, dy: 170 - x)).tap()
     }
 
     private func shot(_ name: String) {
@@ -89,10 +88,11 @@ final class WatchUITests: XCTestCase {
             XCTAssertTrue(element("game.close").waitForExistence(timeout: 5), "game, round \(round)")
             Thread.sleep(forTimeInterval: 2)
             shot("10-balloons-\(round)")
-            tapContent(x: 144, y: 16)
+            tapContent(x: 146, y: 16)
+            XCTAssertTrue(element("card.0").waitForExistence(timeout: 5), "memory cards, round \(round)")
             Thread.sleep(forTimeInterval: 1)
             shot("11-memory-\(round)")
-            tapContent(x: 25, y: 16)
+            tapContent(x: 24, y: 16)
             expectPet("game-\(round)")
         }
     }
